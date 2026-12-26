@@ -1,0 +1,31 @@
+
+com.baltdh.dailyoffice.PreviewTest:
+Error in tour(com.baltdh.dailyoffice.PreviewTest):
+java.lang.AssertionError
+	at org.junit.Assert.fail(Assert.java:87)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertTrue(Assert.java:53)
+	at com.baltdh.dailyoffice.PreviewTest.tour(PreviewTest.java:68)
+
+
+Time: 32.983
+There was 1 failure:
+1) tour(com.baltdh.dailyoffice.PreviewTest)
+java.lang.AssertionError
+	at org.junit.Assert.fail(Assert.java:87)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertTrue(Assert.java:53)
+	at com.baltdh.dailyoffice.PreviewTest.tour(PreviewTest.java:68)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
+
+com.baltdh.dailyoffice.PreviewTest:.
+
+Time: 12.097
+
+OK (1 test)
+
+

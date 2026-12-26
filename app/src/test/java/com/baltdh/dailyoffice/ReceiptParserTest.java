@@ -165,4 +165,17 @@ public class ReceiptParserTest {
         assertEquals("Cartão de crédito (Mastercard)", r.paymentMethod);
     }
 
+    @Test public void doesNotConfuseAbbreviationsInsideWords() {
+        ReceiptParser.Result r = ReceiptParser.parse("COOPERATIVA AGRICOLA\nLAPIS PRETO 2,50\nMISSOSHIRO 12,90\nTOTAL R$ 15,40");
+        assertEquals("COOPERATIVA AGRICOLA", r.merchantName);
+        assertTrue(r.itemDetails.contains("LAPIS PRETO"));
+        assertTrue(r.itemDetails.contains("MISSOSHIRO"));
+        assertEquals(1540L, r.amountCents);
+    }
+
+    @Test public void normalizesIsoAndShortDatesToBrazilianFormat() {
+        assertEquals("25/11/2026", ReceiptParser.parse("LOJA\nDATA 2026-11-25").purchaseDate);
+        assertEquals("25/11/2026", ReceiptParser.parse("LOJA\nDATA 25/11/26 14:02").purchaseDate);
+        assertEquals("", ReceiptParser.parse("LOJA\nDATA 45/13/2026").purchaseDate);
+    }
 }

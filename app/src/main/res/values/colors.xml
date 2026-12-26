@@ -1,4 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="dailyoffice_icon_background">#252B53</color>
+
+    <color name="background">#F4F5FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="field">#F7F8FC</color>
+    <color name="outline">#DFE2EF</color>
+    <color name="ink">#1B2140</color>
+    <color name="muted">#5F6A85</color>
+    <color name="primary">#4B46C8</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="primary_soft">#E9E8FB</color>
+    <color name="positive">#0F7A57</color>
+    <color name="positive_soft">#DFF3EC</color>
+    <color name="negative">#B3374A</color>
+    <color name="negative_soft">#FCEBED</color>
+    <color name="warning">#8F5300</color>
+    <color name="hero_start">#252B53</color>
+    <color name="hero_end">#4B46C8</color>
+    <color name="on_hero">#FFFFFF</color>
+    <color name="on_hero_muted">#D5D8F5</color>
 </resources>

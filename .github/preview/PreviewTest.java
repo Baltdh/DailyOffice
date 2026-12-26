@@ -65,6 +65,7 @@ public class PreviewTest {
             shot("formulario");
             assertEquals("45,00", ((EditText) a.findViewById(R.id.input_amount)).getText().toString());
             assertEquals("COOPERATIVA BOA SAFRA", ((EditText) a.findViewById(R.id.input_description)).getText().toString());
+            assertTrue(((EditText) a.findViewById(R.id.input_details)).getText().toString().contains("LAPIS PRETO"));
             ui(() -> { a.findViewById(R.id.input_details).requestFocus();
                 a.getWindow().getInsetsController().show(android.view.WindowInsets.Type.ime()); });
             shot("teclado");

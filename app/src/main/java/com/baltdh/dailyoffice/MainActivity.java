@@ -211,6 +211,7 @@ public class MainActivity extends Activity {
         tab.addView(image, new LinearLayout.LayoutParams(ui.dp(56), ui.dp(32)));
         TextView caption = ui.text(label, 12, R.color.muted, true);
         caption.setPadding(0, ui.dp(3), 0, 0);
+        caption.setGravity(Gravity.CENTER);
         tab.addView(caption);
         tab.setOnClickListener(action);
         return tab;
@@ -475,7 +476,7 @@ public class MainActivity extends Activity {
         kindInput = new Spinner(this);
         kindInput.setId(R.id.input_kind);
         kindInput.setAdapter(ui.choices(EntryKind.all()));
-        kindInput.setBackground(ui.outlined());
+        kindInput.setBackground(ui.dropdown());
         kindInput.setMinimumHeight(ui.dp(50));
         addLabelled(form, "Tipo", kindInput, 0);
         amountInput = ui.field(R.id.input_amount, "0,00", InputType.TYPE_CLASS_NUMBER);
@@ -784,16 +785,18 @@ public class MainActivity extends Activity {
 
     private static String structuredText(Text visionText) {
         List<OcrLayout.Line> lines = new ArrayList<>();
+        List<Float> angles = new ArrayList<>();
         for (Text.TextBlock block : visionText.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
                 Rect bounds = line.getBoundingBox();
                 String value = line.getText().trim();
                 if (!value.isEmpty() && bounds != null) {
-                    lines.add(new OcrLayout.Line(value, bounds.left, bounds.top, bounds.bottom));
+                    lines.add(new OcrLayout.Line(value, bounds.left, bounds.right, bounds.top, bounds.bottom));
+                    angles.add(line.getAngle());
                 }
             }
         }
-        return lines.isEmpty() ? visionText.getText() : OcrLayout.join(lines);
+        return lines.isEmpty() ? visionText.getText() : OcrLayout.join(lines, OcrLayout.median(angles));
     }
 
     private void applyReceiptResult(ReceiptParser.Result r) {
@@ -920,8 +923,8 @@ public class MainActivity extends Activity {
         root.addView(searchInput, ui.below(14));
 
         LinearLayout filters = ui.row();
-        for (String filter : new String[]{EntryStore.FILTER_ALL, EntryStore.FILTER_BUSINESS,
-                EntryStore.FILTER_PERSONAL, EntryStore.FILTER_TRANSFER, EntryStore.FILTER_PENDING}) {
+        for (String filter : new String[]{EntryStore.FILTER_ALL, EntryStore.FILTER_PENDING,
+                EntryStore.FILTER_BUSINESS, EntryStore.FILTER_PERSONAL, EntryStore.FILTER_TRANSFER}) {
             Button chip = ui.softButton(filter);
             chip.setMinWidth(0);
             chip.setMinimumWidth(0);
@@ -1034,10 +1037,13 @@ public class MainActivity extends Activity {
         row.addView(info, ui.share(12));
 
         LinearLayout side = ui.column();
-        side.setGravity(Gravity.END);
         side.addView(ui.text((revenue ? "+ " : expense ? "− " : "") + money(entry.amount), 15,
                 revenue ? R.color.positive : expense ? R.color.negative : R.color.ink, true));
-        if (entry.pending) side.addView(ui.text(revenue ? "a receber" : "a pagar", 12, R.color.warning, true));
+        if (entry.pending) {
+            TextView status = ui.text(revenue ? "a receber" : "a pagar", 12, R.color.warning, true);
+            status.setGravity(Gravity.END);
+            side.addView(status);
+        }
         LinearLayout.LayoutParams sideParams = new LinearLayout.LayoutParams(-2, -2);
         sideParams.leftMargin = ui.dp(8);
         row.addView(side, sideParams);

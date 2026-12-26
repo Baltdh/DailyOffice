@@ -5,6 +5,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -110,10 +111,23 @@ final class Ui {
         return background;
     }
 
+    /** Campo de seleção com a seta que indica a lista. */
+    Drawable dropdown() {
+        Drawable arrow = context.getDrawable(R.drawable.ic_expand).mutate();
+        arrow.setTint(color(R.color.muted));
+        LayerDrawable layers = new LayerDrawable(new Drawable[]{outlined(), arrow});
+        layers.setLayerGravity(1, Gravity.CENTER_VERTICAL | Gravity.END);
+        layers.setLayerSize(1, dp(24), dp(24));
+        layers.setLayerInsetEnd(1, dp(12));
+        return layers;
+    }
+
     ArrayAdapter<String> choices(String[] values) {
         return new ArrayAdapter<String>(context, android.R.layout.simple_spinner_dropdown_item, values) {
             @Override public View getView(int position, View convert, ViewGroup parent) {
-                return style(super.getView(position, convert, parent));
+                View view = style(super.getView(position, convert, parent));
+                view.setPadding(dp(14), 0, dp(44), 0);
+                return view;
             }
             @Override public View getDropDownView(int position, View convert, ViewGroup parent) {
                 return style(super.getDropDownView(position, convert, parent));

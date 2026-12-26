@@ -11,11 +11,12 @@ public final class OcrLayout {
 
     public static final class Line {
         final String text;
-        final int left, top, bottom;
+        final int left, right, top, bottom;
 
-        public Line(String text, int left, int top, int bottom) {
+        public Line(String text, int left, int right, int top, int bottom) {
             this.text = text;
             this.left = left;
+            this.right = right;
             this.top = top;
             this.bottom = bottom;
         }
@@ -23,8 +24,26 @@ public final class OcrLayout {
         int center() { return (top + bottom) / 2; }
     }
 
-    public static String join(List<Line> input) {
-        List<Line> lines = new ArrayList<>(input);
+    /** Inclinação típica das linhas; a mediana ignora textos soltos em outra direção. */
+    public static float median(List<Float> values) {
+        if (values.isEmpty()) return 0f;
+        List<Float> sorted = new ArrayList<>(values);
+        Collections.sort(sorted);
+        return sorted.get(sorted.size() / 2);
+    }
+
+    /**
+     * @param angleDegrees inclinação da foto, no sentido horário. Sem compensá-la, uma nota levemente
+     *                     torta separa o preço, à direita, do produto, à esquerda.
+     */
+    public static String join(List<Line> input, float angleDegrees) {
+        // Foto deitada ou de cabeça para baixo não é resolvida por este ajuste.
+        double slope = Math.abs(angleDegrees) <= 20 ? Math.tan(Math.toRadians(angleDegrees)) : 0;
+        List<Line> lines = new ArrayList<>();
+        for (Line line : input) {
+            int shift = (int) Math.round(slope * (line.left + line.right) / 2);
+            lines.add(new Line(line.text, line.left, line.right, line.top - shift, line.bottom - shift));
+        }
         // A ordenação usa um único critério vertical. Misturar "mesma altura aproximada" no
         // comparador o torna não transitivo, e o sort do Java pode lançar uma exceção.
         Collections.sort(lines, Comparator.comparingInt(Line::center));

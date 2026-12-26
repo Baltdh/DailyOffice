@@ -1,0 +1,16 @@
+
+com.baltdh.dailyoffice.PreviewTest:.
+
+Time: 39.331
+
+OK (1 test)
+
+
+
+com.baltdh.dailyoffice.PreviewTest:.
+
+Time: 8.77
+
+OK (1 test)
+
+

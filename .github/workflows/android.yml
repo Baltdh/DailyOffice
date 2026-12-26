@@ -5,20 +5,21 @@ on:
   workflow_dispatch:
 jobs:
   build:
+    # O push já testa o mesmo commit. Repetir tudo no PR dobrava os downloads,
+    # e o Maven Central respondia 429 (excesso de requisições).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
       # GitHub-hosted Ubuntu images already include the Android SDK.
       # The old setup-android action tries to install the removed "tools" package.
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
       - name: Run unit tests and build debug APK
-        run: gradle --no-daemon testDebugUnitTest assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
       - name: Rename APK for installation
         run: cp app/build/outputs/apk/debug/*.apk app/build/outputs/apk/debug/DailyOffice.apk
       - uses: actions/upload-artifact@v4

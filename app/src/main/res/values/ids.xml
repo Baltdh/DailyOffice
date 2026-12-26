@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Com id, o Android restaura sozinho o que foi digitado ao recriar a tela. -->
+<resources>
+    <item name="input_description" type="id" />
+    <item name="input_amount" type="id" />
+    <item name="input_payment" type="id" />
+    <item name="input_details" type="id" />
+    <item name="input_kind" type="id" />
+    <item name="input_pending" type="id" />
+    <item name="input_search" type="id" />
+    <item name="button_save" type="id" />
+    <item name="text_result" type="id" />
+    <item name="text_mei" type="id" />
+    <item name="tab_home" type="id" />
+    <item name="tab_entry" type="id" />
+    <item name="tab_scan" type="id" />
+    <item name="tab_history" type="id" />
+</resources>

@@ -2,423 +2,685 @@ package com.baltdh.dailyoffice;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ContentValues;
+import android.app.DatePickerDialog;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
-import android.provider.MediaStore;
-import androidx.core.content.FileProvider;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.graphics.Color;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
-import android.graphics.Rect;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Matrix;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Rect;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.Build;
-import android.text.InputType;
+import android.os.Bundle;
+import android.provider.MediaStore;
 import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.NumberPicker;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
+
 import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_RECEIPT_IMAGE = 431;
     private static final int REQUEST_EXPORT_CSV = 432;
     private static final int REQUEST_CAPTURE_PHOTO = 433;
-    private static final String BUSINESS_REVENUE = "Receita empresarial";
-    private static final String BUSINESS_EXPENSE = "Despesa empresarial";
-    private static final String PERSONAL_REVENUE = "Receita pessoal";
-    private static final String PERSONAL_EXPENSE = "Despesa pessoal";
-    private static final String CONTRIBUTION = "Aporte pessoal";
-    private static final String BUSINESS_EXPENSE_PERSONAL = "Despesa da empresa paga pessoalmente";
-    private static final String TRANSFER = "Transferência entre contas próprias";
+    private static final int HISTORY_PAGE_SIZE = 50;
+    private static final int RECENT_ENTRIES = 4;
 
-    private static final int INK = Color.rgb(29, 38, 55);
-    private static final int MUTED = Color.rgb(111, 123, 142);
-    private static final int PRIMARY = Color.rgb(83, 78, 210);
-    private static final int BG = Color.rgb(246, 247, 251);
-    private static final int GREEN = Color.rgb(24, 145, 105);
+    private static final int PAGE_HOME = 0;
+    private static final int PAGE_ENTRY = 1;
+    private static final int PAGE_HISTORY = 2;
 
-    private SQLiteDatabase db;
-    private TextView summary, businessRevenueView, expenseView, resultView, receiptPreview;
-    private ImageView receiptImagePreview;
-    private LinearLayout receiptImageChoices;
-    private Button scannedOptionButton, originalOptionButton, historyLoadMoreButton;
-    private boolean showingOriginalReceipt = false;
-    private LinearLayout historyContainer;
-    private ScrollView mainScroll;
+    // Equivale ao teto de R$ 33.750,00 que o aplicativo exibia para 2026.
+    private static final int DEFAULT_OPENING_YEAR = 2026;
+    private static final int DEFAULT_OPENING_MONTH = 8;
+
+    private Ui ui;
+    private EntryStore store;
+    private ReceiptImages images;
+    private SharedPreferences settings;
+    private TextRecognizer textRecognizer;
+
+    private final ScrollView[] pages = new ScrollView[3];
+    private final LinearLayout[] tabs = new LinearLayout[3];
+    private int currentPage = PAGE_HOME;
+
+    private TextView resultView, revenueView, expenseView, receivableView, payableView;
+    private TextView personalIncomeView, personalExpenseView, contributionView;
+    private TextView meiTitleView, meiUsedView, meiRemainingView;
+    private ProgressBar meiProgress;
+    private LinearLayout recentContainer;
+
     private EditText descriptionInput, amountInput, paymentInput, detailsInput;
     private Spinner kindInput;
-    private Button receiptButton;
-    private EditText searchInput;
-    private String historyFilter = "Todos";
-    private int historyLoadedCount = 0;
-    private static final int HISTORY_PAGE_SIZE = 50;
-    private TextView pendingView, receivableView, personalExpensesView, meiUsedView, meiRemainingView, archivedCountView;
-    private View meiProgressView;
-    private static final long MEI_PERIOD_LIMIT_CENTS = 3375000L;
-    private TextRecognizer textRecognizer;
-    private Uri cameraPhotoUri;
-    private Uri currentReceiptUri;
-    private Bitmap currentReceiptBitmap;
-    private Bitmap currentScannedBitmap;
+    private Button dateButton;
+    private CheckBox pendingInput;
+    private LocalDate entryDate = LocalDate.now();
+
+    private LinearLayout receiptCard, receiptImageChoices;
+    private ImageView receiptImagePreview;
+    private TextView receiptPreview, receiptRawText;
+    private Button receiptRawToggle, scannedOptionButton, originalOptionButton;
+    private boolean showingOriginalReceipt;
+    private Uri cameraPhotoUri, currentReceiptUri;
     private File cameraPhotoFile;
+    private Bitmap currentReceiptBitmap, currentScannedBitmap;
+    /** Identifica a leitura em curso; um OCR que termina depois de outra foto ou de salvar é ignorado. */
+    private int scanGeneration;
+
+    private EditText searchInput;
+    private final List<Button> filterChips = new ArrayList<>();
+    private LinearLayout historyContainer;
+    private Button historyLoadMoreButton;
+    private String historyFilter = EntryStore.FILTER_ALL;
+    private String lastMonthTitle = "";
+    private int historyLoadedCount;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(246, 247, 251));
-        getWindow().setNavigationBarColor(Color.rgb(246, 247, 251));
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        db = openOrCreateDatabase("dailyoffice.db", MODE_PRIVATE, null);
-        db.execSQL("CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,amount INTEGER NOT NULL,description TEXT NOT NULL)");
-        ensureCreatedAtColumn();
-        ensurePaymentMethodColumn();
-        ensurePurchaseDetailsColumn();
-        ensureReceiptImageColumn();
-        ensureReceiptVariantsColumns();
-        textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        ui = new Ui(this);
+        images = new ReceiptImages(this);
+        settings = getSharedPreferences("settings", MODE_PRIVATE);
+        store = new EntryStore(this);
+        useReadableSystemBars();
         if (state != null) {
-            String savedUri = state.getString("camera_photo_uri");
-            if (savedUri != null) cameraPhotoUri = Uri.parse(savedUri);
-            String savedReceipt = state.getString("receipt_image_uri");
-            if (savedReceipt != null) currentReceiptUri = Uri.parse(savedReceipt);
-            String savedPath = state.getString("camera_photo_path");
-            if (savedPath != null) cameraPhotoFile = new File(savedPath);
+            cameraPhotoUri = parseUri(state.getString("camera_photo_uri"));
+            currentReceiptUri = parseUri(state.getString("receipt_image_uri"));
+            String path = state.getString("camera_photo_path");
+            if (path != null) cameraPhotoFile = new File(path);
+            entryDate = LocalDate.parse(state.getString("entry_date"));
+            historyFilter = state.getString("history_filter");
+            currentPage = state.getInt("page");
         }
         buildScreen();
-        if (currentReceiptUri != null) showReceiptImage(currentReceiptUri);
-        refreshSummary();
-    }
-
-    @Override protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        if (cameraPhotoUri != null) outState.putString("camera_photo_uri", cameraPhotoUri.toString());
-        if (currentReceiptUri != null) outState.putString("receipt_image_uri", currentReceiptUri.toString());
-        if (cameraPhotoFile != null) outState.putString("camera_photo_path", cameraPhotoFile.getAbsolutePath());
-    }
-
-    /** Adds the timestamp column without rebuilding or deleting existing user records. */
-    private void ensureCreatedAtColumn() {
-        boolean found = false;
-        Cursor columns = db.rawQuery("PRAGMA table_info(entries)", null);
-        try {
-            while (columns.moveToNext()) {
-                if ("created_at".equals(columns.getString(1))) { found = true; break; }
-            }
-        } finally {
-            columns.close();
+        if (currentReceiptUri != null) {
+            showReceiptImage(currentReceiptUri);
+            receiptPreview.setText("Confira os dados abaixo antes de salvar.");
         }
-        if (!found) db.execSQL("ALTER TABLE entries ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0");
+        showPage(currentPage);
+        refreshAll();
     }
 
-    private void ensurePaymentMethodColumn() {
-        boolean found = false;
-        Cursor columns = db.rawQuery("PRAGMA table_info(entries)", null);
-        try {
-            while (columns.moveToNext()) if ("payment_method".equals(columns.getString(1))) { found = true; break; }
-        } finally { columns.close(); }
-        if (!found) db.execSQL("ALTER TABLE entries ADD COLUMN payment_method TEXT NOT NULL DEFAULT ''");
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (cameraPhotoUri != null) out.putString("camera_photo_uri", cameraPhotoUri.toString());
+        if (currentReceiptUri != null) out.putString("receipt_image_uri", currentReceiptUri.toString());
+        if (cameraPhotoFile != null) out.putString("camera_photo_path", cameraPhotoFile.getAbsolutePath());
+        out.putString("entry_date", entryDate.toString());
+        out.putString("history_filter", historyFilter);
+        out.putInt("page", currentPage);
     }
 
-    /** Adds purchase details without deleting older database records. */
-    private void ensurePurchaseDetailsColumn() {
-        boolean found = false;
-        Cursor columns = db.rawQuery("PRAGMA table_info(entries)", null);
-        try {
-            while (columns.moveToNext()) if ("purchase_details".equals(columns.getString(1))) { found = true; break; }
-        } finally { columns.close(); }
-        if (!found) db.execSQL("ALTER TABLE entries ADD COLUMN purchase_details TEXT NOT NULL DEFAULT ''");
+    private static Uri parseUri(String value) { return value == null ? null : Uri.parse(value); }
+
+    @SuppressWarnings("deprecation")
+    private void useReadableSystemBars() {
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        getWindow().getDecorView().setSystemUiVisibility(night ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
-    /** Adds the private receipt-image path without altering existing entries. */
-    private void ensureReceiptImageColumn() {
-        boolean found = false;
-        Cursor columns = db.rawQuery("PRAGMA table_info(entries)", null);
-        try {
-            while (columns.moveToNext()) if ("receipt_image_path".equals(columns.getString(1))) { found = true; break; }
-        } finally { columns.close(); }
-        if (!found) db.execSQL("ALTER TABLE entries ADD COLUMN receipt_image_path TEXT NOT NULL DEFAULT ''");
-    }
-
-    /** Adds separate paths for the unchanged original and the reading-optimized scan. */
-    private void ensureReceiptVariantsColumns() {
-        ensureTextColumn("receipt_original_path");
-        ensureTextColumn("receipt_scanned_path");
-    }
-
-    private void ensureTextColumn(String columnName) {
-        boolean found = false;
-        Cursor columns = db.rawQuery("PRAGMA table_info(entries)", null);
-        try {
-            while (columns.moveToNext()) if (columnName.equals(columns.getString(1))) { found = true; break; }
-        } finally { columns.close(); }
-        if (!found) db.execSQL("ALTER TABLE entries ADD COLUMN " + columnName + " TEXT NOT NULL DEFAULT ''");
-    }
+    // ---------------------------------------------------------------- Estrutura da tela
 
     private void buildScreen() {
-        FrameLayout screen = new FrameLayout(this);
+        LinearLayout screen = ui.column();
+        screen.setBackgroundColor(ui.color(R.color.background));
+        FrameLayout content = new FrameLayout(this);
+        pages[PAGE_HOME] = page(buildHome());
+        pages[PAGE_ENTRY] = page(buildEntry());
+        pages[PAGE_HISTORY] = page(buildHistory());
+        for (ScrollView page : pages) content.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        screen.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout navigation = buildNavigation();
+        screen.addView(navigation);
+        keepClearOfSystemBars(screen, navigation);
+        setContentView(screen);
+    }
+
+    private ScrollView page(LinearLayout body) {
         ScrollView scroll = new ScrollView(this);
-        mainScroll = scroll;
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        final int baseLeft = dp(18), baseTop = dp(22), baseRight = dp(18), baseBottom = dp(112);
-        root.setPadding(baseLeft, baseTop, baseRight, baseBottom);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
+        scroll.setClipToPadding(false);
+        body.setPadding(ui.dp(18), ui.dp(20), ui.dp(18), ui.dp(24));
+        scroll.addView(body);
+        return scroll;
+    }
+
+    private LinearLayout buildNavigation() {
+        LinearLayout bar = ui.row();
+        bar.setBackgroundColor(ui.color(R.color.surface));
+        bar.setElevation(ui.dp(12));
+        tabs[PAGE_HOME] = tab(R.id.tab_home, "Início", R.drawable.ic_home, v -> showPage(PAGE_HOME));
+        tabs[PAGE_ENTRY] = tab(R.id.tab_entry, "Lançar", R.drawable.ic_add, v -> showPage(PAGE_ENTRY));
+        tabs[PAGE_HISTORY] = tab(R.id.tab_history, "Histórico", R.drawable.ic_history, v -> showPage(PAGE_HISTORY));
+        LinearLayout scan = tab(R.id.tab_scan, "Escanear", R.drawable.ic_camera, v -> captureReceiptPhoto());
+        scan.setContentDescription("Tirar foto do comprovante");
+        paintTab(scan, R.color.primary, R.color.on_primary, R.color.primary);
+        bar.addView(tabs[PAGE_HOME], ui.share(0));
+        bar.addView(tabs[PAGE_ENTRY], ui.share(0));
+        bar.addView(scan, ui.share(0));
+        bar.addView(tabs[PAGE_HISTORY], ui.share(0));
+        return bar;
+    }
+
+    private LinearLayout tab(int id, String label, int icon, View.OnClickListener action) {
+        LinearLayout tab = ui.column();
+        tab.setId(id);
+        tab.setGravity(Gravity.CENTER_HORIZONTAL);
+        tab.setPadding(0, ui.dp(8), 0, ui.dp(8));
+        ImageView image = ui.icon(icon, R.color.muted);
+        image.setPadding(0, ui.dp(4), 0, ui.dp(4));
+        tab.addView(image, new LinearLayout.LayoutParams(ui.dp(56), ui.dp(32)));
+        TextView caption = ui.text(label, 12, R.color.muted, true);
+        caption.setPadding(0, ui.dp(3), 0, 0);
+        caption.setGravity(Gravity.CENTER);
+        tab.addView(caption);
+        tab.setOnClickListener(action);
+        return tab;
+    }
+
+    private void paintTab(LinearLayout tab, int pill, int icon, int caption) {
+        ImageView image = (ImageView) tab.getChildAt(0);
+        image.setBackground(pill == 0 ? null : ui.rounded(pill, 16));
+        image.setImageTintList(ColorStateList.valueOf(ui.color(icon)));
+        ((TextView) tab.getChildAt(1)).setTextColor(ui.color(caption));
+    }
+
+    private void showPage(int page) {
+        if (page != currentPage) hideKeyboard();
+        currentPage = page;
+        for (int i = 0; i < pages.length; i++) {
+            boolean active = i == page;
+            pages[i].setVisibility(active ? View.VISIBLE : View.GONE);
+            paintTab(tabs[i], active ? R.color.primary_soft : 0,
+                    active ? R.color.primary : R.color.muted, active ? R.color.primary : R.color.muted);
+            tabs[i].setSelected(active);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        if (currentPage != PAGE_HOME) showPage(PAGE_HOME);
+        else super.onBackPressed();
+    }
+
+    private void hideKeyboard() {
+        View focused = getCurrentFocus();
+        if (focused == null) return;
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focused.getWindowToken(), 0);
+        focused.clearFocus();
+    }
+
+    /** No Android 15 o conteúdo vai de borda a borda: é preciso desviar das barras e do teclado. */
+    @SuppressWarnings("deprecation")
+    private void keepClearOfSystemBars(View screen, View navigation) {
+        screen.setOnApplyWindowInsetsListener((view, insets) -> {
             int left, top, right, bottom;
+            int keyboard = 0;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
-                        android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 left = bars.left; top = bars.top; right = bars.right; bottom = bars.bottom;
+                keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
             } else {
                 left = insets.getSystemWindowInsetLeft();
                 top = insets.getSystemWindowInsetTop();
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            view.setPadding(baseLeft + left, baseTop + top, baseRight + right, baseBottom + bottom);
+            boolean typing = keyboard > bottom;
+            navigation.setVisibility(typing ? View.GONE : View.VISIBLE);
+            navigation.setPadding(0, 0, 0, bottom);
+            view.setPadding(left, top, right, typing ? keyboard : 0);
             return insets;
         });
-        scroll.addView(root);
-        screen.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-
-        // Persistent floating camera action, centered at the bottom as in the earlier layout.
-        Button cameraFab = button("📷", PRIMARY);
-        receiptButton = cameraFab;
-        cameraFab.setTextSize(25);
-        cameraFab.setGravity(Gravity.CENTER);
-        GradientDrawable fabBackground = new GradientDrawable();
-        fabBackground.setShape(GradientDrawable.OVAL);
-        fabBackground.setColor(PRIMARY);
-        cameraFab.setBackground(fabBackground);
-        cameraFab.setElevation(dp(8));
-        cameraFab.setContentDescription("Tirar foto do documento");
-        cameraFab.setOnClickListener(v -> captureReceiptPhoto());
-        FrameLayout.LayoutParams fabParams = new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        fabParams.bottomMargin = dp(18);
-        screen.addView(cameraFab, fabParams);
-        setContentView(screen);
-
-        TextView eyebrow = text("GESTÃO FINANCEIRA", 11, PRIMARY, true);
-        root.addView(eyebrow);
-        TextView title = text("DailyOffice", 29, INK, true);
-        title.setPadding(0, dp(3), 0, 0);
-        root.addView(title);
-        TextView subtitle = text("Seu negócio e suas contas em ordem.", 14, MUTED, false);
-        subtitle.setPadding(0, 0, 0, dp(18));
-        root.addView(subtitle);
-
-        root.addView(text("Visão geral", 22, INK, true), margin(0, 0, 0, 12));
-        LinearLayout rowOne = new LinearLayout(this); rowOne.setOrientation(LinearLayout.HORIZONTAL);
-        rowOne.addView(dashboardTile("Receitas", 0), new LinearLayout.LayoutParams(0, -2, 1));
-        rowOne.addView(dashboardTile("Despesas empresa", 1), new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(rowOne, margin(0, 0, 0, 10));
-        LinearLayout rowTwo = new LinearLayout(this); rowTwo.setOrientation(LinearLayout.HORIZONTAL);
-        rowTwo.addView(dashboardTile("Pendentes", 2), new LinearLayout.LayoutParams(0, -2, 1));
-        rowTwo.addView(dashboardTile("A receber", 3), new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(rowTwo, margin(0, 0, 0, 10));
-        root.addView(dashboardTile("Gastos pessoais identificados", 4), margin(0, 0, 0, 10));
-        LinearLayout resultCard = card(Color.rgb(255,255,255));
-        resultCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        resultCard.addView(text("Resultado empresarial", 13, INK, true));
-        resultView = text("R$ 0,00", 19, INK, true);
-        resultView.setPadding(0, dp(5), 0, 0);
-        resultCard.addView(resultView);
-        root.addView(resultCard, margin(0, 0, 0, 10));
-        LinearLayout meiCard = card(Color.WHITE); meiCard.setPadding(dp(16), dp(14), dp(16), dp(14));
-        meiCard.addView(text("Limite MEI", 17, INK, true));
-        meiUsedView = text("R$ 0,00 de R$ 33.750,00", 19, INK, true);
-        meiUsedView.setPadding(0, dp(8), 0, dp(8)); meiCard.addView(meiUsedView);
-        android.widget.ProgressBar meiBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        meiBar.setMax(10000); meiBar.setProgress(0); meiProgressView = meiBar;
-        meiCard.addView(meiBar, new LinearLayout.LayoutParams(-1, dp(7)));
-        meiRemainingView = text("Restante: R$ 33.750,00", 14, INK, true);
-        meiRemainingView.setPadding(0, dp(8), 0, 0); meiCard.addView(meiRemainingView);
-        root.addView(meiCard, margin(0, 0, 0, 12));
-        root.addView(text("Pendências e contas a receber ainda não possuem controle próprio. O limite exibido é o valor proporcional configurado para este período.", 10, MUTED, false), margin(2, 0, 0, 14));
-
-
-        TextView section = text("Lançamentos", 18, INK, true);
-        root.addView(section, margin(0, 0, 0, 8));
-        LinearLayout actions = new LinearLayout(this); actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button choose = button("Galeria", Color.rgb(230, 231, 250)); choose.setTextColor(PRIMARY);
-        choose.setOnClickListener(v -> openReceiptPicker());
-        actions.addView(choose, new LinearLayout.LayoutParams(0, dp(48), 1));
-        Button export = button("Exportar CSV", Color.rgb(230, 231, 250)); export.setTextColor(PRIMARY);
-        export.setOnClickListener(v -> createCsvExport());
-        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(0, dp(48), 1); ep.leftMargin = dp(8);
-        actions.addView(export, ep); root.addView(actions, margin(0, 0, 0, 12));
-
-        TextView privacy = text("OCR no próprio aparelho • você confere antes de salvar", 11, MUTED, false);
-        root.addView(privacy, margin(2, 0, 0, 12));
-
-        LinearLayout form = card(Color.WHITE);
-        form.setPadding(dp(16), dp(16), dp(16), dp(16));
-        form.addView(text("Conferir lançamento", 17, INK, true), margin(0, 0, 0, 12));
-        descriptionInput = field("Descrição ou estabelecimento", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        form.addView(descriptionInput, margin(0, 0, 0, 9));
-        amountInput = field("Valor em R$  •  ex.: 1.234,56", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        form.addView(amountInput, margin(0, 0, 0, 9));
-        paymentInput = field("Forma de pagamento (Pix, débito, crédito...)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        form.addView(paymentInput, margin(0, 0, 0, 9));
-        detailsInput = new EditText(this);
-        detailsInput.setSingleLine(false);
-        detailsInput.setMinLines(3);
-        detailsInput.setMaxLines(6);
-        detailsInput.setGravity(Gravity.TOP | Gravity.START);
-        detailsInput.setTextSize(14);
-        detailsInput.setHint("Itens e detalhes identificados na compra");
-        detailsInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        detailsInput.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable detailsBg = new GradientDrawable();
-        detailsBg.setColor(Color.rgb(247,248,252)); detailsBg.setCornerRadius(dp(11));
-        detailsBg.setStroke(dp(1), Color.rgb(230,233,241)); detailsInput.setBackground(detailsBg);
-        form.addView(detailsInput, margin(0, 0, 0, 12));
-
-        kindInput = new Spinner(this);
-        String[] kinds = {BUSINESS_REVENUE, BUSINESS_EXPENSE, PERSONAL_REVENUE, PERSONAL_EXPENSE, CONTRIBUTION, BUSINESS_EXPENSE_PERSONAL, TRANSFER};
-        kindInput.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, kinds));
-        form.addView(kindInput, margin(0, 0, 0, 12));
-        Button save = button("Salvar lançamento", GREEN);
-        save.setOnClickListener(v -> saveEntry());
-        form.addView(save, new LinearLayout.LayoutParams(-1, dp(50)));
-        root.addView(form, margin(0, 0, 0, 14));
-
-        LinearLayout review = card(Color.WHITE);
-        review.setPadding(dp(14), dp(14), dp(14), dp(14));
-        review.addView(text("Comprovante digitalizado", 15, INK, true));
-        receiptImagePreview = new ImageView(this);
-        receiptImagePreview.setAdjustViewBounds(true);
-        receiptImagePreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        receiptImagePreview.setMaxHeight(dp(300));
-        receiptImagePreview.setBackgroundColor(Color.rgb(247,248,252));
-        receiptImagePreview.setVisibility(View.GONE);
-        receiptImagePreview.setContentDescription("Pré-visualização do comprovante digitalizado. Toque para ampliar.");
-        receiptImagePreview.setOnClickListener(v -> showReceiptFullScreen());
-        review.addView(receiptImagePreview, margin(0, 10, 0, 8));
-        LinearLayout imageChoices = new LinearLayout(this);
-        imageChoices.setOrientation(LinearLayout.HORIZONTAL);
-        scannedOptionButton = button("Digitalizada • alto contraste", PRIMARY);
-        originalOptionButton = button("Foto original", Color.rgb(230,231,250));
-        originalOptionButton.setTextColor(PRIMARY);
-        imageChoices.addView(scannedOptionButton, new LinearLayout.LayoutParams(0, dp(42), 1));
-        LinearLayout.LayoutParams originalParams = new LinearLayout.LayoutParams(0, dp(42), 1);
-        originalParams.leftMargin = dp(8);
-        imageChoices.addView(originalOptionButton, originalParams);
-        scannedOptionButton.setOnClickListener(v -> setReceiptPreviewMode(false));
-        originalOptionButton.setOnClickListener(v -> setReceiptPreviewMode(true));
-        imageChoices.setVisibility(View.GONE);
-        review.addView(imageChoices, margin(0, 0, 0, 8));
-        receiptImageChoices = imageChoices;
-        TextView readLabel = text("Leitura e dados identificados", 14, INK, true);
-        review.addView(readLabel, margin(0, 4, 0, 0));
-        receiptPreview = text("Nenhum documento importado. Tire uma foto ou escolha uma imagem para começar.", 12, MUTED, false);
-        receiptPreview.setPadding(0, dp(8), 0, 0);
-        review.addView(receiptPreview);
-        root.addView(review, margin(0, 0, 0, 14));
-
-        LinearLayout details = card(Color.WHITE);
-        details.setPadding(dp(16), dp(15), dp(16), dp(15));
-        details.addView(text("Visão geral", 16, INK, true), margin(0, 0, 0, 8));
-        summary = text("Sem lançamentos.", 13, MUTED, false);
-        details.addView(summary);
-        root.addView(details, margin(0, 0, 0, 14));
-
-        searchInput = field("Buscar comprovante", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        root.addView(searchInput, margin(0, 0, 0, 8));
-        LinearLayout filters = new LinearLayout(this); filters.setOrientation(LinearLayout.HORIZONTAL);
-        String[] filterNames = {"Todos", "Empresa", "Pessoal", "Mistos"};
-        for (String filter : filterNames) {
-            Button chip = button(filter, Color.rgb(230,231,250)); chip.setTextSize(11); chip.setTextColor(PRIMARY);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dp(40), 1); cp.setMargins(0,0,dp(4),0);
-            filters.addView(chip, cp); chip.setOnClickListener(v -> { historyFilter = filter; refreshHistory(); });
-        }
-        root.addView(filters, margin(0, 0, 0, 12));
-        LinearLayout history = card(Color.WHITE); history.setPadding(dp(16), dp(15), dp(16), dp(15));
-        archivedCountView = text("Histórico de lançamentos", 18, INK, true);
-        history.addView(archivedCountView, margin(0, 0, 0, 10));
-        historyContainer = new LinearLayout(this);
-        historyContainer.setOrientation(LinearLayout.VERTICAL);
-        history.addView(historyContainer);
-        historyLoadMoreButton = button("Carregar mais lançamentos", Color.rgb(230,231,250));
-        historyLoadMoreButton.setTextColor(PRIMARY);
-        historyLoadMoreButton.setVisibility(View.GONE);
-        historyLoadMoreButton.setOnClickListener(v -> loadMoreHistory());
-        history.addView(historyLoadMoreButton, margin(0, 10, 0, 0));
-        root.addView(history);
-        searchInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refreshHistory(); }
-            @Override public void afterTextChanged(Editable e) {}
-        });
     }
 
-    private View dashboardTile(String label, int slot) {
-        LinearLayout tile = card(Color.WHITE);
-        tile.setPadding(dp(14), dp(12), dp(14), dp(12));
-        tile.addView(text(label, 13, INK, true));
-        boolean unavailable = slot == 2 || slot == 3;
-        TextView value = text(unavailable ? "Sem controle" : "R$ 0,00",
-                unavailable ? 13 : 19, unavailable ? MUTED : INK, true);
-        value.setPadding(0, dp(5), 0, 0);
-        tile.addView(value);
-        if (slot == 0) businessRevenueView = value;
-        else if (slot == 1) expenseView = value;
-        else if (slot == 2) pendingView = value;
-        else if (slot == 3) receivableView = value;
-        else if (slot == 4) personalExpensesView = value;
-        return tile;
+    private void addPageTitle(LinearLayout root, String title, String subtitle) {
+        root.addView(ui.text(title, 26, R.color.ink, true));
+        root.addView(ui.text(subtitle, 14, R.color.muted, false), ui.below(2));
     }
 
-    private View metric(String label, String initial, boolean primary) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(text(label, 11, Color.rgb(206, 211, 239), false));
-        TextView value = text(initial, 16, Color.WHITE, true);
-        box.addView(value);
-        if (primary) businessRevenueView = value; else expenseView = value;
+    // ---------------------------------------------------------------- Início
+
+    private LinearLayout buildHome() {
+        LinearLayout root = ui.column();
+        addPageTitle(root, "DailyOffice", "Seu negócio e suas contas em ordem.");
+
+        LinearLayout hero = ui.column();
+        hero.setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20));
+        hero.setBackground(ui.hero());
+        hero.addView(ui.text("Resultado da empresa", 14, R.color.on_hero_muted, false));
+        resultView = ui.text("", 32, R.color.on_hero, true);
+        resultView.setId(R.id.text_result);
+        hero.addView(resultView, ui.below(2));
+        LinearLayout split = ui.row();
+        revenueView = ui.text("", 16, R.color.on_hero, true);
+        expenseView = ui.text("", 16, R.color.on_hero, true);
+        split.addView(metric("Receitas", revenueView, R.color.on_hero_muted), ui.share(0));
+        split.addView(metric("Despesas", expenseView, R.color.on_hero_muted), ui.share(12));
+        hero.addView(split, ui.below(16));
+        root.addView(hero, ui.below(18));
+
+        LinearLayout open = ui.row();
+        receivableView = ui.text("", 18, R.color.positive, true);
+        payableView = ui.text("", 18, R.color.negative, true);
+        open.addView(openTile("A receber", receivableView), ui.share(0));
+        open.addView(openTile("A pagar", payableView), ui.share(12));
+        root.addView(open, ui.below(12));
+
+        LinearLayout mei = ui.card();
+        LinearLayout meiHeader = ui.row();
+        meiTitleView = ui.text("", 17, R.color.ink, true);
+        meiHeader.addView(meiTitleView, ui.share(0));
+        Button adjust = ui.softButton("Ajustar");
+        adjust.setContentDescription("Ajustar mês de abertura do MEI");
+        adjust.setOnClickListener(v -> editMeiOpening());
+        meiHeader.addView(adjust, new LinearLayout.LayoutParams(-2, ui.dp(48)));
+        mei.addView(meiHeader);
+        meiUsedView = ui.text("", 15, R.color.ink, false);
+        meiUsedView.setId(R.id.text_mei);
+        mei.addView(meiUsedView, ui.below(8));
+        meiProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        meiProgress.setMax(1000);
+        mei.addView(meiProgress, ui.below(4));
+        meiRemainingView = ui.text("", 14, R.color.muted, true);
+        mei.addView(meiRemainingView, ui.below(4));
+        root.addView(mei, ui.below(12));
+
+        LinearLayout personal = ui.card();
+        personal.addView(ui.text("Contas pessoais", 17, R.color.ink, true));
+        personalIncomeView = addLine(personal, "Receitas");
+        personalExpenseView = addLine(personal, "Despesas");
+        contributionView = addLine(personal, "Aportes na empresa");
+        root.addView(personal, ui.below(12));
+
+        LinearLayout recentHeader = ui.row();
+        recentHeader.addView(ui.text("Últimos lançamentos", 18, R.color.ink, true), ui.share(0));
+        Button all = ui.softButton("Ver todos");
+        all.setOnClickListener(v -> showPage(PAGE_HISTORY));
+        recentHeader.addView(all, new LinearLayout.LayoutParams(-2, ui.dp(48)));
+        root.addView(recentHeader, ui.below(20));
+        recentContainer = ui.column();
+        root.addView(recentContainer, ui.below(4));
+
+        root.addView(ui.text("Resultado = receitas − despesas da empresa, incluindo valores em aberto. "
+                + "Aportes e transferências não contam como faturamento. "
+                + "Este resumo não substitui a apuração fiscal.", 12, R.color.muted, false), ui.below(16));
+        return root;
+    }
+
+    private LinearLayout metric(String label, TextView value, int labelColor) {
+        LinearLayout box = ui.column();
+        box.addView(ui.text(label, 13, labelColor, false));
+        box.addView(value, ui.below(2));
         return box;
     }
 
+    private LinearLayout openTile(String label, TextView value) {
+        LinearLayout tile = ui.card();
+        tile.addView(metric(label, value, R.color.muted));
+        tile.setOnClickListener(v -> {
+            searchInput.setText("");
+            selectFilter(EntryStore.FILTER_PENDING);
+            showPage(PAGE_HISTORY);
+        });
+        return tile;
+    }
+
+    private TextView addLine(LinearLayout card, String label) {
+        LinearLayout line = ui.row();
+        line.addView(ui.text(label, 14, R.color.muted, false), ui.share(0));
+        TextView value = ui.text("", 15, R.color.ink, true);
+        line.addView(value);
+        card.addView(line, ui.below(10));
+        return value;
+    }
+
+    private void refreshAll() {
+        long revenue = store.sum(EntryKind.BUSINESS_REVENUE);
+        long expenses = safeAdd(store.sum(EntryKind.BUSINESS_EXPENSE),
+                store.sum(EntryKind.BUSINESS_EXPENSE_PERSONAL));
+        resultView.setText(money(revenue - expenses));
+        revenueView.setText(money(revenue));
+        expenseView.setText(money(expenses));
+        receivableView.setText(money(store.sumPending(true)));
+        payableView.setText(money(store.sumPending(false)));
+        personalIncomeView.setText(money(store.sum(EntryKind.PERSONAL_REVENUE)));
+        personalExpenseView.setText(money(store.sum(EntryKind.PERSONAL_EXPENSE)));
+        contributionView.setText(money(store.sum(EntryKind.CONTRIBUTION)));
+        refreshMei();
+
+        recentContainer.removeAllViews();
+        List<EntryStore.Entry> recent = store.find(EntryStore.FILTER_ALL, "", 0, RECENT_ENTRIES);
+        for (EntryStore.Entry entry : recent) recentContainer.addView(entryRow(entry), ui.below(8));
+        if (recent.isEmpty()) {
+            recentContainer.addView(emptyState("Nenhum lançamento ainda",
+                    "Fotografe um comprovante ou registre o primeiro valor.", true), ui.below(8));
+        }
+        refreshHistory();
+    }
+
+    private int openingYear() { return settings.getInt("mei_opening_year", DEFAULT_OPENING_YEAR); }
+    private int openingMonth() { return settings.getInt("mei_opening_month", DEFAULT_OPENING_MONTH); }
+
+    private void refreshMei() {
+        int year = LocalDate.now().getYear();
+        long limit = MeiLimit.forYear(year, openingYear(), openingMonth());
+        long revenue = store.businessRevenue(year);
+        int used = MeiLimit.usedPerMille(revenue, limit);
+        int color = used >= 1000 ? R.color.negative : used >= 800 ? R.color.warning : R.color.primary;
+        meiTitleView.setText("Limite MEI " + year);
+        meiUsedView.setText(money(revenue) + " de " + money(limit));
+        meiProgress.setProgress(used);
+        meiProgress.setProgressTintList(ColorStateList.valueOf(ui.color(color)));
+        meiRemainingView.setText(revenue > limit
+                ? "Limite ultrapassado em " + money(revenue - limit)
+                : "Restam " + money(limit - revenue) + "  •  " + used / 10 + "% usado");
+        meiRemainingView.setTextColor(ui.color(used >= 800 ? color : R.color.muted));
+    }
+
+    private void editMeiOpening() {
+        LocalDate today = LocalDate.now();
+        String[] months = new String[12];
+        for (int i = 0; i < 12; i++) months[i] = EntryDate.monthName(i + 1);
+        NumberPicker month = new NumberPicker(this);
+        month.setMinValue(1);
+        month.setMaxValue(12);
+        month.setDisplayedValues(months);
+        month.setValue(openingMonth());
+        NumberPicker year = new NumberPicker(this);
+        year.setMinValue(2009);
+        year.setMaxValue(Math.max(today.getYear(), openingYear()));
+        year.setWrapSelectorWheel(false);
+        year.setValue(openingYear());
+        LinearLayout pickers = ui.row();
+        pickers.setGravity(Gravity.CENTER);
+        pickers.addView(month);
+        pickers.addView(year);
+        new AlertDialog.Builder(this)
+                .setTitle("Quando o MEI foi aberto?")
+                .setMessage("No ano de abertura o limite é proporcional aos meses de atividade. "
+                        + "Nos anos seguintes vale o teto anual completo.")
+                .setView(pickers)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar", (dialog, which) -> {
+                    // Aplica também um número que ainda esteja sendo digitado no seletor.
+                    month.clearFocus();
+                    year.clearFocus();
+                    settings.edit().putInt("mei_opening_month", month.getValue())
+                            .putInt("mei_opening_year", year.getValue()).apply();
+                    refreshMei();
+                })
+                .show();
+    }
+
+    // ---------------------------------------------------------------- Lançar
+
+    private LinearLayout buildEntry() {
+        LinearLayout root = ui.column();
+        addPageTitle(root, "Novo lançamento", "Leia um comprovante ou preencha os campos.");
+
+        LinearLayout sources = ui.row();
+        Button camera = ui.primaryButton("Fotografar");
+        camera.setOnClickListener(v -> captureReceiptPhoto());
+        Button gallery = ui.softButton("Galeria");
+        gallery.setOnClickListener(v -> openReceiptPicker());
+        sources.addView(camera, ui.share(0));
+        sources.addView(gallery, ui.share(10));
+        root.addView(sources, ui.below(16));
+        root.addView(ui.text("A leitura é feita no próprio aparelho. Nada é enviado.",
+                12, R.color.muted, false), ui.below(8));
+
+        root.addView(buildReceiptCard(), ui.below(14));
+
+        LinearLayout form = ui.card();
+        kindInput = new Spinner(this);
+        kindInput.setId(R.id.input_kind);
+        kindInput.setAdapter(ui.choices(EntryKind.all()));
+        kindInput.setBackground(ui.dropdown());
+        kindInput.setMinimumHeight(ui.dp(50));
+        addLabelled(form, "Tipo", kindInput, 0);
+        amountInput = ui.field(R.id.input_amount, "0,00", InputType.TYPE_CLASS_NUMBER);
+        // O teclado decimal padrão recusa a vírgula; aqui os dois separadores são aceitos.
+        amountInput.setKeyListener(DigitsKeyListener.getInstance("0123456789.,"));
+        amountInput.setTextSize(22);
+        addLabelled(form, "Valor (R$)", amountInput, 14);
+        descriptionInput = ui.field(R.id.input_description, "Ex.: Mercado Central",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        addLabelled(form, "Descrição ou estabelecimento", descriptionInput, 14);
+        dateButton = ui.softButton("");
+        dateButton.setOnClickListener(v -> pickDate());
+        addLabelled(form, "Data", dateButton, 14);
+        setEntryDate(entryDate);
+        paymentInput = ui.field(R.id.input_payment, "Pix, débito, crédito…",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        addLabelled(form, "Forma de pagamento (opcional)", paymentInput, 14);
+        detailsInput = ui.field(R.id.input_details, "Itens da compra ou observações",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                        | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        detailsInput.setSingleLine(false);
+        detailsInput.setMinLines(2);
+        detailsInput.setMaxLines(8);
+        detailsInput.setGravity(Gravity.TOP | Gravity.START);
+        addLabelled(form, "Detalhes (opcional)", detailsInput, 14);
+        pendingInput = new CheckBox(this);
+        pendingInput.setId(R.id.input_pending);
+        pendingInput.setTextSize(15);
+        pendingInput.setTextColor(ui.color(R.color.ink));
+        pendingInput.setMinHeight(ui.dp(48));
+        form.addView(pendingInput, ui.below(10));
+        kindInput.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updatePendingOption();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        updatePendingOption();
+        Button save = ui.primaryButton("Salvar lançamento");
+        save.setId(R.id.button_save);
+        save.setTextSize(16);
+        save.setMinHeight(ui.dp(54));
+        save.setOnClickListener(v -> saveEntry(true));
+        form.addView(save, ui.below(12));
+        root.addView(form, ui.below(14));
+        return root;
+    }
+
+    private void addLabelled(LinearLayout form, String label, View input, int top) {
+        TextView caption = ui.text(label, 13, R.color.muted, true);
+        if (input.getId() != View.NO_ID) caption.setLabelFor(input.getId());
+        form.addView(caption, ui.below(top));
+        form.addView(input, ui.below(6));
+    }
+
+    private String selectedKind() { return String.valueOf(kindInput.getSelectedItem()); }
+
+    private void updatePendingOption() {
+        String kind = selectedKind();
+        pendingInput.setVisibility(EntryKind.canBePending(kind) ? View.VISIBLE : View.GONE);
+        pendingInput.setText(EntryKind.isRevenue(kind) ? "Ainda não recebi este valor" : "Ainda não paguei este valor");
+    }
+
+    private void pickDate() {
+        new DatePickerDialog(this, (view, year, month, day) -> setEntryDate(LocalDate.of(year, month + 1, day)),
+                entryDate.getYear(), entryDate.getMonthValue() - 1, entryDate.getDayOfMonth()).show();
+    }
+
+    private void setEntryDate(LocalDate date) {
+        entryDate = date;
+        dateButton.setText(EntryDate.formatDay(date) + (date.equals(LocalDate.now()) ? "  (hoje)" : ""));
+    }
+
+    /** @param withReceipt false quando a pessoa aceitou salvar sem a imagem, que não pôde ser copiada. */
+    private void saveEntry(boolean withReceipt) {
+        String description = descriptionInput.getText().toString().trim();
+        final long cents;
+        try { cents = BrazilianMoney.parseToCents(amountInput.getText().toString()); }
+        catch (IllegalArgumentException ex) {
+            showFieldError(amountInput, "Informe um valor como 12,50 ou 1.234,56");
+            return;
+        }
+        if (description.isEmpty()) { showFieldError(descriptionInput, "Informe uma descrição"); return; }
+
+        String kind = selectedKind();
+        ContentValues values = new ContentValues();
+        values.put("kind", kind);
+        values.put("amount", cents);
+        values.put("description", description);
+        values.put("payment_method", paymentInput.getText().toString().trim());
+        values.put("purchase_details", detailsInput.getText().toString().trim());
+        values.put("created_at", System.currentTimeMillis());
+        values.put("entry_date", entryDate.toString());
+        values.put("pending", EntryKind.canBePending(kind) && pendingInput.isChecked() ? 1 : 0);
+
+        File original = null, scanned = null;
+        if (withReceipt && currentReceiptUri != null) {
+            try {
+                original = images.saveOriginal(currentReceiptUri);
+                values.put("receipt_original_path", original.getAbsolutePath());
+                if (currentScannedBitmap != null) {
+                    scanned = images.saveScanned(currentScannedBitmap);
+                    values.put("receipt_scanned_path", scanned.getAbsolutePath());
+                    // Keep the legacy field populated so older app code can still locate a receipt.
+                    values.put("receipt_image_path", scanned.getAbsolutePath());
+                }
+            } catch (IOException | RuntimeException ex) {
+                deleteQuietly(original);
+                new AlertDialog.Builder(this)
+                        .setTitle("Não consegui guardar a imagem")
+                        .setMessage("O lançamento ainda não foi salvo. Você pode salvar sem o comprovante "
+                                + "ou voltar e fotografar de novo.")
+                        .setNegativeButton("Voltar", null)
+                        .setPositiveButton("Salvar sem imagem", (dialog, which) -> saveEntry(false))
+                        .show();
+                return;
+            }
+        }
+        try {
+            store.insert(values);
+        } catch (RuntimeException ex) {
+            deleteQuietly(original);
+            deleteQuietly(scanned);
+            toast("Não foi possível salvar o lançamento.");
+            return;
+        }
+        clearForm();
+        refreshAll();
+        toast(original != null ? "Lançamento e comprovante salvos." : "Lançamento salvo.");
+    }
+
+    private void showFieldError(EditText field, String message) {
+        field.setError(message);
+        field.requestFocus();
+    }
+
+    private static void deleteQuietly(File file) { if (file != null) file.delete(); }
+
+    private void clearForm() {
+        hideKeyboard();
+        clearReceipt();
+        for (EditText field : new EditText[]{descriptionInput, amountInput, paymentInput, detailsInput}) {
+            field.setText("");
+            field.setError(null);
+        }
+        kindInput.setSelection(0);
+        pendingInput.setChecked(false);
+        setEntryDate(LocalDate.now());
+        pages[PAGE_ENTRY].scrollTo(0, 0);
+    }
+
+    // ---------------------------------------------------------------- Comprovante
+
+    private LinearLayout buildReceiptCard() {
+        receiptCard = ui.card();
+        receiptCard.setVisibility(View.GONE);
+        LinearLayout header = ui.row();
+        header.addView(ui.text("Comprovante", 17, R.color.ink, true), ui.share(0));
+        Button discard = ui.button("Descartar", R.color.negative_soft, R.color.negative);
+        discard.setOnClickListener(v -> clearReceipt());
+        header.addView(discard, new LinearLayout.LayoutParams(-2, ui.dp(48)));
+        receiptCard.addView(header);
+        receiptImagePreview = new ImageView(this);
+        receiptImagePreview.setAdjustViewBounds(true);
+        receiptImagePreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        receiptImagePreview.setMaxHeight(ui.dp(300));
+        receiptImagePreview.setBackground(ui.rounded(R.color.field, 14));
+        receiptImagePreview.setOnClickListener(v -> showReceiptFullScreen());
+        receiptCard.addView(receiptImagePreview, ui.below(10));
+        receiptImageChoices = ui.row();
+        scannedOptionButton = ui.softButton("Digitalizada");
+        originalOptionButton = ui.softButton("Foto original");
+        scannedOptionButton.setOnClickListener(v -> setReceiptPreviewMode(false));
+        originalOptionButton.setOnClickListener(v -> setReceiptPreviewMode(true));
+        receiptImageChoices.addView(scannedOptionButton, ui.share(0));
+        receiptImageChoices.addView(originalOptionButton, ui.share(8));
+        receiptCard.addView(receiptImageChoices, ui.below(10));
+        receiptPreview = ui.text("", 14, R.color.ink, false);
+        receiptPreview.setLineSpacing(ui.dp(3), 1);
+        receiptCard.addView(receiptPreview, ui.below(12));
+        receiptRawToggle = ui.softButton("Ver texto reconhecido");
+        receiptRawToggle.setOnClickListener(v -> showRawText(receiptRawText.getVisibility() != View.VISIBLE));
+        receiptCard.addView(receiptRawToggle, ui.below(10));
+        receiptRawText = ui.text("", 13, R.color.muted, false);
+        receiptRawText.setTextIsSelectable(true);
+        receiptCard.addView(receiptRawText, ui.below(10));
+        setRawText("");
+        return receiptCard;
+    }
+
+    private void setRawText(String raw) {
+        receiptRawText.setText(raw);
+        receiptRawToggle.setVisibility(raw.isEmpty() ? View.GONE : View.VISIBLE);
+        showRawText(false);
+    }
+
+    private void showRawText(boolean visible) {
+        receiptRawText.setVisibility(visible ? View.VISIBLE : View.GONE);
+        receiptRawToggle.setText(visible ? "Ocultar texto reconhecido" : "Ver texto reconhecido");
+    }
+
     private void captureReceiptPhoto() {
+        File previousFile = cameraPhotoFile;
+        Uri previousUri = cameraPhotoUri;
         try {
             cameraPhotoFile = File.createTempFile("dailyoffice_receipt_", ".jpg", getCacheDir());
             cameraPhotoUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", cameraPhotoFile);
@@ -427,16 +689,15 @@ public class MainActivity extends Activity {
             // Some camera apps require ClipData as well as URI grant flags for EXTRA_OUTPUT.
             intent.setClipData(ClipData.newUri(getContentResolver(), "DailyOffice photo", cameraPhotoUri));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if (intent.resolveActivity(getPackageManager()) == null) {
-                Toast.makeText(this, "Nenhum aplicativo de câmera disponível.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            Toast.makeText(this, "Tire a foto e confirme para iniciar a leitura.", Toast.LENGTH_SHORT).show();
             startActivityForResult(intent, REQUEST_CAPTURE_PHOTO);
+            // A foto anterior só é apagada se não for a que está anexada ao formulário.
+            if (previousUri != null && !previousUri.equals(currentReceiptUri)) deleteQuietly(previousFile);
         } catch (IOException | RuntimeException ex) {
-            cameraPhotoUri = null;
-            cameraPhotoFile = null;
-            Toast.makeText(this, "Não foi possível preparar a captura: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+            deleteQuietly(cameraPhotoFile);
+            cameraPhotoFile = previousFile;
+            cameraPhotoUri = previousUri;
+            toast(ex instanceof ActivityNotFoundException
+                    ? "Nenhum aplicativo de câmera disponível." : "Não foi possível abrir a câmera.");
         }
     }
 
@@ -444,507 +705,410 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("image/*");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
-            startActivityForResult(Intent.createChooser(intent, "Escolha uma nota ou comprovante"), REQUEST_RECEIPT_IMAGE);
-        } catch (android.content.ActivityNotFoundException ex) {
-            Toast.makeText(this, "Nenhum seletor de imagens disponível.", Toast.LENGTH_LONG).show();
+            startActivityForResult(intent, REQUEST_RECEIPT_IMAGE);
+        } catch (ActivityNotFoundException ex) {
+            toast("Nenhum seletor de imagens disponível.");
         }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_EXPORT_CSV) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) writeCsvExport(data.getData());
-            return;
-        }
         if (requestCode == REQUEST_CAPTURE_PHOTO) {
-            if (resultCode != RESULT_OK) {
-                receiptPreview.setText("A captura foi cancelada. Nenhum lançamento foi criado.");
-                Toast.makeText(this, "Foto cancelada.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (cameraPhotoFile == null || !cameraPhotoFile.exists() || cameraPhotoFile.length() == 0L) {
-                Object extra = data != null && data.getExtras() != null ? data.getExtras().get("data") : null;
-                Bitmap thumbnail = extra instanceof Bitmap ? (Bitmap) extra : null;
-                if (thumbnail != null) {
-                    try {
-                        if (cameraPhotoFile == null) cameraPhotoFile = File.createTempFile("dailyoffice_receipt_", ".jpg", getCacheDir());
-                        try (FileOutputStream output = new FileOutputStream(cameraPhotoFile)) {
-                            thumbnail.compress(Bitmap.CompressFormat.JPEG, 95, output);
-                        }
-                        cameraPhotoUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", cameraPhotoFile);
-                    } catch (IOException | RuntimeException ex) {
-                        receiptPreview.setText("A câmera confirmou a foto, mas não entregou o arquivo para leitura. Tente novamente ou use Galeria.");
-                        Toast.makeText(this, "Não recebi o arquivo da câmera.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                } else {
-                    receiptPreview.setText("A câmera confirmou a foto, mas o arquivo recebido está vazio. Tente novamente ou use Galeria.");
-                    Toast.makeText(this, "A foto não chegou ao DailyOffice.", Toast.LENGTH_LONG).show();
-                    return;
-                }
-            }
-            if (cameraPhotoUri == null) {
-                receiptPreview.setText("Não consegui localizar a imagem capturada. Tente novamente.");
-                return;
-            }
-            Toast.makeText(this, "Foto recebida. Iniciando reconhecimento de texto…", Toast.LENGTH_SHORT).show();
-            processReceiptImage(cameraPhotoUri);
+            handleCapture(resultCode, data);
             return;
         }
-        if (requestCode != REQUEST_RECEIPT_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        Uri selectedImage = data.getData();
-        try {
-            int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-            if (flags != 0) getContentResolver().takePersistableUriPermission(selectedImage, flags);
-        } catch (SecurityException ignored) { /* The current session can still read the selected image. */ }
-        processReceiptImage(selectedImage);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode == REQUEST_EXPORT_CSV) writeCsvExport(data.getData());
+        if (requestCode == REQUEST_RECEIPT_IMAGE) processReceiptImage(data.getData());
     }
 
-    private void processReceiptImage(Uri uri) {
+    private void handleCapture(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            deleteQuietly(cameraPhotoFile);
+            toast("Foto cancelada.");
+            return;
+        }
+        if (cameraPhotoFile == null || cameraPhotoUri == null) {
+            toast("Não consegui localizar a foto. Tente novamente.");
+            return;
+        }
+        if (cameraPhotoFile.length() == 0L) {
+            // Alguns aplicativos ignoram EXTRA_OUTPUT e devolvem só a miniatura.
+            Object extra = data != null && data.getExtras() != null ? data.getExtras().get("data") : null;
+            if (!(extra instanceof Bitmap)) {
+                toast("A câmera não entregou a foto. Tente novamente ou use a Galeria.");
+                return;
+            }
+            try (FileOutputStream output = new FileOutputStream(cameraPhotoFile)) {
+                ((Bitmap) extra).compress(Bitmap.CompressFormat.JPEG, 95, output);
+            } catch (IOException ex) {
+                toast("Não consegui gravar a foto. Tente novamente ou use a Galeria.");
+                return;
+            }
+        }
+        processReceiptImage(cameraPhotoUri);
+    }
+
+    void processReceiptImage(Uri uri) {
+        showPage(PAGE_ENTRY);
+        final int generation = ++scanGeneration;
         currentReceiptUri = uri;
         showReceiptImage(uri);
         // A new scan replaces previous suggestions so an old payment method or amount is never reused accidentally.
-        descriptionInput.setText("");
-        amountInput.setText("");
-        paymentInput.setText("");
-        detailsInput.setText("");
-        receiptPreview.setText("Imagem carregada. Analisando o documento com OCR…");
-        scrollToReceiptPreview();
-        receiptButtonState(false);
+        for (EditText field : new EditText[]{descriptionInput, amountInput, paymentInput, detailsInput}) field.setText("");
+        setEntryDate(LocalDate.now());
+        setRawText("");
+        receiptPreview.setText("Lendo o comprovante…");
+        pages[PAGE_ENTRY].post(() -> pages[PAGE_ENTRY].smoothScrollTo(0, receiptCard.getTop() - ui.dp(12)));
         try {
-            InputImage image = InputImage.fromFilePath(this, uri);
-            textRecognizer.process(image)
-                    .addOnSuccessListener(visionText -> {
-                        if (isFinishing()) return;
-                        String recognized = visionText == null ? "" : extractStructuredOcrText(visionText);
-                        if (recognized == null || recognized.trim().isEmpty()) {
-                            receiptPreview.setText("A imagem foi aberta, mas o OCR não encontrou texto legível. Tente enquadrar a nota inteira, aproximar a câmera e melhorar a iluminação.");
-                            Toast.makeText(this, "Nenhum texto foi identificado. Tente outra foto.", Toast.LENGTH_LONG).show();
+            if (textRecognizer == null) textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            textRecognizer.process(InputImage.fromFilePath(this, uri))
+                    .addOnSuccessListener(text -> {
+                        if (generation != scanGeneration || isDestroyed()) return;
+                        String recognized = structuredText(text);
+                        if (recognized.trim().isEmpty()) {
+                            receiptPreview.setText("Não encontrei texto legível. Enquadre a nota inteira, "
+                                    + "aproxime a câmera e melhore a iluminação, ou preencha os campos abaixo.");
                         } else {
                             applyReceiptResult(ReceiptParser.parse(recognized));
-                            Toast.makeText(this, "Leitura concluída. Confira o valor antes de salvar.", Toast.LENGTH_LONG).show();
                         }
-                        scrollToReceiptPreview();
                     })
                     .addOnFailureListener(error -> {
-                        if (!isFinishing()) {
-                            String detail = error.getLocalizedMessage();
-                            receiptPreview.setText("Falha no reconhecimento da imagem."
-                                    + (detail == null ? "" : "\nDetalhe: " + detail)
-                                    + "\nTente novamente ou selecione a foto pela Galeria.");
-                            Toast.makeText(this, "Falha ao processar a foto.", Toast.LENGTH_LONG).show();
-                            scrollToReceiptPreview();
-                        }
-                    })
-                    .addOnCompleteListener(task -> { if (!isFinishing()) receiptButtonState(true); });
+                        if (generation != scanGeneration || isDestroyed()) return;
+                        receiptPreview.setText("A leitura falhou. Tente outra foto ou preencha os campos abaixo.");
+                    });
         } catch (IOException | RuntimeException ex) {
-            receiptButtonState(true);
-            receiptPreview.setText("Não foi possível abrir a foto para leitura."
-                    + (ex.getLocalizedMessage() == null ? "" : "\nDetalhe: " + ex.getLocalizedMessage()));
-            Toast.makeText(this, "Não consegui abrir a imagem.", Toast.LENGTH_LONG).show();
-            scrollToReceiptPreview();
+            receiptPreview.setText("Não foi possível abrir a foto para leitura. Tente outra imagem.");
         }
     }
 
-    /**
-     * Rebuild OCR text using the physical positions of ML Kit lines.
-     * Lines sharing the same visual row are joined from left to right, which
-     * keeps labels and amounts together when a receipt uses two columns.
-     */
-    private static final class PositionedOcrLine {
-        final String value;
-        final Rect bounds;
-        PositionedOcrLine(String value, Rect bounds) {
-            this.value = value;
-            this.bounds = bounds;
-        }
-    }
-
-    /**
-     * Rebuild OCR text using ML Kit line coordinates. Labels and amounts that
-     * appear side by side are joined in visual left-to-right order.
-     */
-    private String extractStructuredOcrText(Text visionText) {
-        List<PositionedOcrLine> lines = new ArrayList<>();
+    private static String structuredText(Text visionText) {
+        List<OcrLayout.Line> lines = new ArrayList<>();
+        List<Float> angles = new ArrayList<>();
         for (Text.TextBlock block : visionText.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
-                String value = line.getText() == null ? "" : line.getText().trim();
                 Rect bounds = line.getBoundingBox();
+                String value = line.getText().trim();
                 if (!value.isEmpty() && bounds != null) {
-                    lines.add(new PositionedOcrLine(value, new Rect(bounds)));
+                    lines.add(new OcrLayout.Line(value, bounds.left, bounds.right, bounds.top, bounds.bottom));
+                    angles.add(line.getAngle());
                 }
             }
         }
-        if (lines.isEmpty()) return visionText.getText();
-
-        Collections.sort(lines, (a, b) -> {
-            int vertical = Integer.compare(a.bounds.top, b.bounds.top);
-            if (Math.abs(a.bounds.top - b.bounds.top) <= 8) {
-                return Integer.compare(a.bounds.left, b.bounds.left);
-            }
-            return vertical;
-        });
-
-        StringBuilder ordered = new StringBuilder();
-        List<PositionedOcrLine> row = new ArrayList<>();
-        int rowCenter = Integer.MIN_VALUE;
-        for (PositionedOcrLine line : lines) {
-            int center = (line.bounds.top + line.bounds.bottom) / 2;
-            int tolerance = Math.max(10, Math.max(1, line.bounds.height()) / 2);
-            if (!row.isEmpty() && Math.abs(center - rowCenter) > tolerance) {
-                appendOcrRow(ordered, row);
-                row.clear();
-            }
-            if (row.isEmpty()) rowCenter = center;
-            else rowCenter = (rowCenter * row.size() + center) / (row.size() + 1);
-            row.add(line);
-        }
-        if (!row.isEmpty()) appendOcrRow(ordered, row);
-        String result = ordered.toString().trim();
-        return result.isEmpty() ? visionText.getText() : result;
+        return lines.isEmpty() ? visionText.getText() : OcrLayout.join(lines, OcrLayout.median(angles));
     }
 
-    private void appendOcrRow(StringBuilder output, List<PositionedOcrLine> row) {
-        Collections.sort(row, Comparator.comparingInt(line -> line.bounds.left));
-        for (PositionedOcrLine line : row) {
-            if (output.length() > 0) output.append("  ");
-            output.append(line.value);
+    private void applyReceiptResult(ReceiptParser.Result r) {
+        descriptionInput.setText(r.merchantName.isEmpty() ? r.description : r.merchantName);
+        paymentInput.setText(r.paymentMethod);
+        detailsInput.setText(r.itemDetails);
+        int kind = EntryKind.indexOf(r.suggestedKind);
+        if (kind >= 0) kindInput.setSelection(kind);
+
+        StringBuilder summary = new StringBuilder();
+        if (r.hasAmount) {
+            amountInput.setText(BrazilianMoney.formatCents(r.amountCents));
+            summary.append("Valor: ").append(money(r.amountCents))
+                    .append("  (confiança ").append(r.confidence.toLowerCase(java.util.Locale.ROOT)).append(")\n");
+        } else {
+            summary.append("Não encontrei um total confiável. Preencha o valor.\n");
         }
-        output.append('\n');
+        LocalDate date = EntryDate.parseReceipt(r.purchaseDate);
+        // Uma data futura é erro de leitura; nesse caso fica a de hoje.
+        if (date != null && !date.isAfter(LocalDate.now())) {
+            setEntryDate(date);
+            summary.append("Data da compra: ").append(r.purchaseDate).append('\n');
+        }
+        if (!r.documentType.isEmpty()) summary.append("Documento: ").append(r.documentType).append('\n');
+        summary.append("Confira os campos antes de salvar.");
+        receiptPreview.setText(summary);
+        setRawText(r.rawText.trim());
     }
 
     private void showReceiptImage(Uri uri) {
-        if (receiptImagePreview == null || uri == null) return;
+        receiptCard.setVisibility(View.VISIBLE);
+        recycleReceiptBitmaps();
         try {
-            receiptImagePreview.setImageDrawable(null);
-            recycleReceiptBitmaps();
-            currentReceiptBitmap = decodeReceiptBitmap(uri, 2400);
-            currentScannedBitmap = createScannedCopy(currentReceiptBitmap);
-            showingOriginalReceipt = false;
-            receiptImagePreview.setVisibility(View.VISIBLE);
-            if (receiptImageChoices != null) receiptImageChoices.setVisibility(View.VISIBLE);
+            currentReceiptBitmap = images.decode(uri, 2400);
+            currentScannedBitmap = ReceiptImages.createScannedCopy(currentReceiptBitmap);
             setReceiptPreviewMode(false);
-            receiptImagePreview.setOnClickListener(v -> showReceiptFullScreen());
         } catch (IOException | RuntimeException ex) {
             recycleReceiptBitmaps();
-            receiptImagePreview.setImageDrawable(null);
-            receiptImagePreview.setVisibility(View.GONE);
-            if (receiptImageChoices != null) receiptImageChoices.setVisibility(View.GONE);
-            Toast.makeText(this, "Não foi possível exibir a imagem, mas o OCR ainda pode ser consultado.", Toast.LENGTH_LONG).show();
+            toast("Não foi possível exibir a imagem.");
         }
+        int visibility = currentScannedBitmap == null ? View.GONE : View.VISIBLE;
+        receiptImagePreview.setVisibility(visibility);
+        receiptImageChoices.setVisibility(visibility);
     }
 
     private void recycleReceiptBitmaps() {
-        if (currentReceiptBitmap != null && !currentReceiptBitmap.isRecycled()) currentReceiptBitmap.recycle();
-        if (currentScannedBitmap != null && !currentScannedBitmap.isRecycled()) currentScannedBitmap.recycle();
+        receiptImagePreview.setImageDrawable(null);
+        if (currentReceiptBitmap != null) currentReceiptBitmap.recycle();
+        if (currentScannedBitmap != null) currentScannedBitmap.recycle();
         currentReceiptBitmap = null;
         currentScannedBitmap = null;
     }
 
-    /** Creates a grayscale, higher-contrast reading copy without modifying the source photo. */
-    private Bitmap createScannedCopy(Bitmap source) {
-        if (source == null || source.isRecycled()) throw new IllegalArgumentException("Foto original indisponível.");
-        Bitmap scan = Bitmap.createBitmap(source.getWidth(), source.getHeight(), Bitmap.Config.RGB_565);
-        Canvas canvas = new Canvas(scan);
-        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-        ColorMatrix grayscale = new ColorMatrix();
-        grayscale.setSaturation(0f);
-        ColorMatrix contrast = new ColorMatrix(new float[]{
-                1.38f, 0f, 0f, 0f, -42f,
-                0f, 1.38f, 0f, 0f, -42f,
-                0f, 0f, 1.38f, 0f, -42f,
-                0f, 0f, 0f, 1f, 0f
-        });
-        grayscale.postConcat(contrast);
-        paint.setColorFilter(new ColorMatrixColorFilter(grayscale));
-        canvas.drawBitmap(source, 0f, 0f, paint);
-        paint.setColorFilter(null);
-        return scan;
+    /** Releases the source image so it cannot be attached to the next entry by accident. */
+    private void clearReceipt() {
+        scanGeneration++;
+        deleteQuietly(cameraPhotoFile);
+        cameraPhotoFile = null;
+        cameraPhotoUri = null;
+        currentReceiptUri = null;
+        recycleReceiptBitmaps();
+        setRawText("");
+        receiptCard.setVisibility(View.GONE);
     }
 
     private void setReceiptPreviewMode(boolean original) {
-        if (currentReceiptBitmap == null || currentScannedBitmap == null || receiptImagePreview == null) return;
         showingOriginalReceipt = original;
         receiptImagePreview.setImageBitmap(original ? currentReceiptBitmap : currentScannedBitmap);
         receiptImagePreview.setContentDescription(original
                 ? "Foto original do comprovante. Toque para ampliar."
-                : "Cópia digitalizada em escala de cinza e alto contraste. Toque para ampliar.");
-        styleReceiptChoice(scannedOptionButton, !original);
-        styleReceiptChoice(originalOptionButton, original);
-    }
-
-    /** Decodes a downscaled copy to keep high-resolution phone photos from exhausting memory. */
-    private Bitmap decodeReceiptBitmap(Uri uri, int maxDimension) throws IOException {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        try (InputStream stream = getContentResolver().openInputStream(uri)) {
-            if (stream == null) throw new IOException("Imagem indisponível.");
-            BitmapFactory.decodeStream(stream, null, bounds);
-        }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("Formato de imagem inválido.");
-        int sample = 1;
-        while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > maxDimension) sample *= 2;
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = sample;
-        options.inPreferredConfig = Bitmap.Config.RGB_565;
-        Bitmap bitmap;
-        try (InputStream stream = getContentResolver().openInputStream(uri)) {
-            if (stream == null) throw new IOException("Imagem indisponível.");
-            bitmap = BitmapFactory.decodeStream(stream, null, options);
-        }
-        if (bitmap == null) throw new IOException("Falha ao decodificar imagem.");
-
-        try (InputStream stream = getContentResolver().openInputStream(uri)) {
-            if (stream != null) {
-                android.media.ExifInterface exif = new android.media.ExifInterface(stream);
-                int orientation = exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,
-                        android.media.ExifInterface.ORIENTATION_NORMAL);
-                float degrees = orientation == android.media.ExifInterface.ORIENTATION_ROTATE_90 ? 90f
-                        : orientation == android.media.ExifInterface.ORIENTATION_ROTATE_180 ? 180f
-                        : orientation == android.media.ExifInterface.ORIENTATION_ROTATE_270 ? 270f : 0f;
-                if (degrees != 0f) {
-                    Matrix matrix = new Matrix(); matrix.postRotate(degrees);
-                    Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
-                    if (rotated != bitmap) bitmap.recycle();
-                    bitmap = rotated;
-                }
-            }
-        } catch (IOException | RuntimeException ignored) { /* Keep the decoded image even when EXIF metadata is malformed. */ }
-        return bitmap;
-    }
-
-    private void styleReceiptChoice(Button choice, boolean selected) {
-        if (choice == null) return;
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(selected ? PRIMARY : Color.rgb(230, 231, 250));
-        background.setCornerRadius(dp(12));
-        background.setStroke(dp(1), selected ? PRIMARY : Color.rgb(220, 222, 240));
-        choice.setBackground(background);
-        choice.setTextColor(selected ? Color.WHITE : PRIMARY);
-        choice.setEnabled(true);
+                : "Cópia digitalizada em alto contraste. Toque para ampliar.");
+        ui.paintChoice(scannedOptionButton, !original);
+        ui.paintChoice(originalOptionButton, original);
     }
 
     private void showReceiptFullScreen() {
         Bitmap selected = showingOriginalReceipt ? currentReceiptBitmap : currentScannedBitmap;
-        if (selected == null || selected.isRecycled()) return;
-        showReceiptBitmapDialog(selected, showingOriginalReceipt
-                ? "Foto original do comprovante" : "Cópia digitalizada • alto contraste");
+        if (selected != null) {
+            showReceiptBitmapDialog(selected, showingOriginalReceipt ? "Foto original" : "Cópia digitalizada");
+        }
     }
 
     private void showSavedReceipt(String path, String title) {
-        if (path == null || path.trim().isEmpty()) return;
         File file = new File(path);
         if (!file.isFile()) {
-            Toast.makeText(this, "O arquivo deste comprovante não está disponível.", Toast.LENGTH_LONG).show();
+            toast("O arquivo deste comprovante não está disponível.");
             return;
         }
         try {
-            Bitmap bitmap = decodeReceiptBitmap(Uri.fromFile(file), 3000);
-            showReceiptBitmapDialog(bitmap, title);
+            showReceiptBitmapDialog(images.decode(Uri.fromFile(file), 3000), title);
         } catch (IOException | RuntimeException ex) {
-            Toast.makeText(this, "Não foi possível abrir o comprovante salvo.", Toast.LENGTH_LONG).show();
+            toast("Não foi possível abrir o comprovante salvo.");
         }
     }
 
     private void showReceiptBitmapDialog(Bitmap bitmap, String title) {
         ImageView enlarged = new ImageView(this);
         enlarged.setAdjustViewBounds(true);
-        enlarged.setScaleType(ImageView.ScaleType.FIT_CENTER);
         enlarged.setImageBitmap(bitmap);
         ScrollView viewer = new ScrollView(this);
-        viewer.setFillViewport(true);
         viewer.addView(enlarged, new ScrollView.LayoutParams(-1, -2));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title)
-                .setView(viewer).setPositiveButton("Fechar", (dlg, which) -> dlg.dismiss()).create();
+                .setView(viewer).setPositiveButton("Fechar", null).create();
         dialog.setOnDismissListener(ignored -> {
             // History images are decoded only for the dialog; release them when the user closes it.
-            if (bitmap != currentReceiptBitmap && bitmap != currentScannedBitmap && !bitmap.isRecycled()) bitmap.recycle();
+            if (bitmap != currentReceiptBitmap && bitmap != currentScannedBitmap) bitmap.recycle();
         });
         dialog.show();
     }
 
-    /** Copies source bytes unchanged; this is the archival original, not the OCR preview. */
-    private File saveOriginalReceiptCopy() throws IOException {
-        if (currentReceiptUri == null) return null;
-        File directory = new File(getFilesDir(), "receipts");
-        if (!directory.exists() && !directory.mkdirs()) throw new IOException("Não foi possível criar a pasta de comprovantes.");
-        File file = File.createTempFile("receipt_original_", ".original", directory);
-        try (InputStream input = getContentResolver().openInputStream(currentReceiptUri);
-             FileOutputStream output = new FileOutputStream(file)) {
-            if (input == null) throw new IOException("Imagem original indisponível.");
-            byte[] buffer = new byte[32 * 1024];
-            int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            output.flush();
-            if (file.length() == 0L) throw new IOException("A imagem original está vazia.");
-            return file;
-        } catch (IOException | RuntimeException ex) {
-            file.delete();
-            throw ex;
-        }
-    }
+    // ---------------------------------------------------------------- Histórico
 
-    /** Saves the grayscale/contrast-enhanced derivative separately from the untouched original. */
-    private File saveScannedReceiptCopy() throws IOException {
-        Bitmap bitmap = currentScannedBitmap;
-        boolean temporary = false;
-        if (bitmap == null || bitmap.isRecycled()) {
-            if (currentReceiptUri == null) return null;
-            Bitmap source = decodeReceiptBitmap(currentReceiptUri, 2000);
-            try { bitmap = createScannedCopy(source); }
-            finally { source.recycle(); }
-            temporary = true;
-        }
-        File directory = new File(getFilesDir(), "receipts");
-        if (!directory.exists() && !directory.mkdirs()) {
-            if (temporary) bitmap.recycle();
-            throw new IOException("Não foi possível criar a pasta de comprovantes.");
-        }
-        File file = File.createTempFile("receipt_scanned_", ".jpg", directory);
-        try (FileOutputStream output = new FileOutputStream(file)) {
-            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, output)) {
-                throw new IOException("Não foi possível gravar a cópia digitalizada.");
-            }
-            output.flush();
-            if (file.length() == 0L) throw new IOException("A cópia digitalizada ficou vazia.");
-            return file;
-        } catch (IOException | RuntimeException ex) {
-            file.delete();
-            throw ex;
-        } finally {
-            if (temporary && !bitmap.isRecycled()) bitmap.recycle();
-        }
-    }
+    private LinearLayout buildHistory() {
+        LinearLayout root = ui.column();
+        LinearLayout header = ui.row();
+        header.addView(ui.text("Histórico", 26, R.color.ink, true), ui.share(0));
+        Button export = ui.softButton("Exportar CSV");
+        export.setOnClickListener(v -> createCsvExport());
+        header.addView(export, new LinearLayout.LayoutParams(-2, ui.dp(48)));
+        root.addView(header);
 
-    private void scrollToReceiptPreview() {
-        if (mainScroll == null || receiptPreview == null) return;
-        View targetView = receiptImagePreview != null && receiptImagePreview.getVisibility() == View.VISIBLE
-                ? receiptImagePreview : receiptPreview;
-        targetView.post(() -> {
-            int[] previewLocation = new int[2];
-            int[] scrollLocation = new int[2];
-            targetView.getLocationOnScreen(previewLocation);
-            mainScroll.getLocationOnScreen(scrollLocation);
-            int target = mainScroll.getScrollY() + previewLocation[1] - scrollLocation[1] - dp(70);
-            mainScroll.smoothScrollTo(0, Math.max(0, target));
+        searchInput = ui.field(R.id.input_search, "Buscar por nome, valor ou data", InputType.TYPE_CLASS_TEXT);
+        searchInput.setContentDescription("Buscar lançamentos");
+        root.addView(searchInput, ui.below(14));
+
+        LinearLayout filters = ui.row();
+        for (String filter : new String[]{EntryStore.FILTER_ALL, EntryStore.FILTER_PENDING,
+                EntryStore.FILTER_BUSINESS, EntryStore.FILTER_PERSONAL, EntryStore.FILTER_TRANSFER}) {
+            Button chip = ui.softButton(filter);
+            chip.setMinWidth(0);
+            chip.setMinimumWidth(0);
+            chip.setPadding(ui.dp(16), 0, ui.dp(16), 0);
+            chip.setOnClickListener(v -> selectFilter(filter));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, ui.dp(48));
+            params.rightMargin = ui.dp(8);
+            filters.addView(chip, params);
+            filterChips.add(chip);
+        }
+        android.widget.HorizontalScrollView filterScroll = new android.widget.HorizontalScrollView(this);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        filterScroll.addView(filters);
+        root.addView(filterScroll, ui.below(10));
+
+        historyContainer = ui.column();
+        root.addView(historyContainer, ui.below(6));
+        historyLoadMoreButton = ui.softButton("Carregar mais lançamentos");
+        historyLoadMoreButton.setOnClickListener(v -> loadHistoryPage());
+        root.addView(historyLoadMoreButton, ui.below(14));
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refreshHistory(); }
+            @Override public void afterTextChanged(Editable e) { }
         });
+        return root;
     }
 
-    private void receiptButtonState(boolean enabled) {
-        // Keep both entry points available while the asynchronous OCR is running.
-        if (receiptButton != null) receiptButton.setEnabled(enabled);
+    private void selectFilter(String filter) {
+        historyFilter = filter;
+        refreshHistory();
     }
 
-    private void applyReceiptResult(ReceiptParser.Result r) {
-        StringBuilder out = new StringBuilder();
-        if (r.merchantName != null && !r.merchantName.isEmpty()) {
-            out.append("ESTABELECIMENTO\n").append(r.merchantName).append('\n');
-            descriptionInput.setText(r.merchantName);
-        } else if (r.description != null && !r.description.isEmpty()) {
-            descriptionInput.setText(r.description);
-        }
-        if (r.purchaseDate != null && !r.purchaseDate.isEmpty()) out.append("DATA DA COMPRA\n").append(r.purchaseDate).append('\n');
-        if (r.documentType != null && !r.documentType.isEmpty()) out.append("TIPO DE DOCUMENTO\n").append(r.documentType).append('\n');
-        StringBuilder editableDetails = new StringBuilder();
-        if (r.purchaseDate != null && !r.purchaseDate.isEmpty()) editableDetails.append("Data: ").append(r.purchaseDate);
-        if (r.itemDetails != null && !r.itemDetails.isEmpty()) {
-            if (editableDetails.length() > 0) editableDetails.append('\n');
-            editableDetails.append(r.itemDetails);
-            out.append("ITENS IDENTIFICADOS\n").append(r.itemDetails).append('\n');
-        }
-        if (editableDetails.length() > 0) detailsInput.setText(editableDetails.toString());
-        if (r.hasAmount) {
-            amountInput.setText(BrazilianMoney.formatCents(r.amountCents));
-            out.append("VALOR IDENTIFICADO\nR$ ").append(BrazilianMoney.formatCents(r.amountCents))
-                    .append("  •  Confiança ").append(r.confidence)
-                    .append("\nLinha: ").append(r.selectedLine)
-                    .append("\nForma de pagamento: ").append(r.paymentMethod.isEmpty() ? "Não identificada" : r.paymentMethod)
-                    .append("\nCategoria sugerida: ").append(r.suggestedKind)
-                    .append("\n\nConfira o valor e a categoria antes de salvar.\n\n");
-            if (!r.paymentMethod.isEmpty()) paymentInput.setText(r.paymentMethod);
-            String[] kinds = {BUSINESS_REVENUE, BUSINESS_EXPENSE, PERSONAL_REVENUE, PERSONAL_EXPENSE, CONTRIBUTION, BUSINESS_EXPENSE_PERSONAL, TRANSFER};
-            for (int i = 0; i < kinds.length; i++) if (kinds[i].equals(r.suggestedKind)) kindInput.setSelection(i);
-        } else {
-            out.append("Não encontrei um total confiável. Preencha o valor manualmente e confira o texto abaixo.\n\n");
-        }
-        String raw = r.rawText == null ? "" : r.rawText.trim();
-        if (raw.length() > 5000) raw = raw.substring(0, 5000) + "\n[texto reduzido; imagem completa disponível acima]";
-        out.append("TEXTO RECONHECIDO\n").append(raw.isEmpty() ? "Nenhum texto legível." : raw);
-        receiptPreview.setText(out.toString());
+    /** Resets the list and renders its first page. */
+    private void refreshHistory() {
+        for (Button chip : filterChips) ui.paintChoice(chip, chip.getText().toString().equals(historyFilter));
+        historyLoadedCount = 0;
+        lastMonthTitle = "";
+        historyContainer.removeAllViews();
+        loadHistoryPage();
     }
 
-    private void saveEntry() {
-        String description = descriptionInput.getText().toString().trim();
-        if (description.isEmpty()) { descriptionInput.setError("Informe uma descrição"); return; }
-        final long cents;
-        try { cents = BrazilianMoney.parseToCents(amountInput.getText().toString()); }
-        catch (IllegalArgumentException ex) { amountInput.setError("Use 12,50 ou 1.234,56"); return; }
-        ContentValues values = new ContentValues();
-        values.put("kind", String.valueOf(kindInput.getSelectedItem()));
-        values.put("amount", cents);
-        values.put("description", description);
-        values.put("payment_method", paymentInput.getText().toString().trim());
-        values.put("purchase_details", detailsInput.getText().toString().trim());
-        values.put("created_at", System.currentTimeMillis());
-        File savedOriginal = null;
-        File savedScanned = null;
-        boolean receiptCopyFailed = false;
-        if (currentReceiptUri != null) {
-            try {
-                savedOriginal = saveOriginalReceiptCopy();
-                savedScanned = saveScannedReceiptCopy();
-                if (savedOriginal != null) values.put("receipt_original_path", savedOriginal.getAbsolutePath());
-                if (savedScanned != null) {
-                    values.put("receipt_scanned_path", savedScanned.getAbsolutePath());
-                    // Keep the legacy field populated so older app code can still locate a receipt.
-                    values.put("receipt_image_path", savedScanned.getAbsolutePath());
-                }
-            } catch (IOException | RuntimeException ex) {
-                receiptCopyFailed = true;
-                if (savedOriginal != null) savedOriginal.delete();
-                if (savedScanned != null) savedScanned.delete();
-                savedOriginal = null;
-                savedScanned = null;
+    private void loadHistoryPage() {
+        // Pede um registro a mais só para saber se existe outra página.
+        List<EntryStore.Entry> entries = store.find(historyFilter, searchInput.getText().toString(),
+                historyLoadedCount, HISTORY_PAGE_SIZE + 1);
+        boolean hasMore = entries.size() > HISTORY_PAGE_SIZE;
+        if (hasMore) entries.remove(HISTORY_PAGE_SIZE);
+        for (EntryStore.Entry entry : entries) {
+            String month = EntryDate.monthTitle(entry.date);
+            if (!month.equals(lastMonthTitle)) {
+                historyContainer.addView(ui.text(month, 14, R.color.muted, true), ui.below(16));
+                lastMonthTitle = month;
             }
+            historyContainer.addView(entryRow(entry), ui.below(8));
         }
-        try {
-            db.insertOrThrow("entries", null, values);
-            clearReceiptAfterSave();
-            amountInput.setText(""); descriptionInput.setText(""); paymentInput.setText(""); detailsInput.setText(""); kindInput.setSelection(0);
-            receiptPreview.setText(receiptCopyFailed
-                    ? "Lançamento salvo sem as imagens. Você pode anexar o comprovante novamente."
-                    : "Lançamento salvo. As imagens anexadas ficam disponíveis no histórico.");
-            refreshSummary();
-            String savedMessage = receiptCopyFailed
-                    ? "Lançamento salvo, mas não foi possível anexar as imagens."
-                    : (savedOriginal != null && savedScanned != null
-                        ? "Lançamento e duas versões do comprovante salvos."
-                        : "Lançamento salvo.");
-            Toast.makeText(this, savedMessage, Toast.LENGTH_LONG).show();
-        } catch (RuntimeException ex) {
-            if (savedOriginal != null) savedOriginal.delete();
-            if (savedScanned != null) savedScanned.delete();
-            Toast.makeText(this, "Não foi possível salvar o lançamento.", Toast.LENGTH_LONG).show();
+        historyLoadedCount += entries.size();
+        if (historyLoadedCount == 0) {
+            boolean empty = store.isEmpty();
+            historyContainer.addView(empty
+                    ? emptyState("Nenhum lançamento ainda", "O que você registrar aparece aqui.", true)
+                    : emptyState("Nada encontrado", "Tente outra busca ou outro filtro.", false), ui.below(16));
         }
+        historyLoadMoreButton.setVisibility(hasMore ? View.VISIBLE : View.GONE);
     }
 
-
-    /** Releases the just-saved source image so it cannot be attached to the next entry by accident. */
-    private void clearReceiptAfterSave() {
-        if (cameraPhotoFile != null && cameraPhotoFile.exists()) cameraPhotoFile.delete();
-        cameraPhotoFile = null;
-        cameraPhotoUri = null;
-        currentReceiptUri = null;
-        recycleReceiptBitmaps();
-        if (receiptImagePreview != null) {
-            receiptImagePreview.setImageDrawable(null);
-            receiptImagePreview.setVisibility(View.GONE);
+    private View emptyState(String title, String message, boolean offerEntry) {
+        LinearLayout card = ui.card();
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.addView(ui.badge(R.drawable.ic_history, R.color.primary_soft, R.color.primary),
+                new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        TextView heading = ui.text(title, 16, R.color.ink, true);
+        TextView body = ui.text(message, 14, R.color.muted, false);
+        heading.setGravity(Gravity.CENTER);
+        body.setGravity(Gravity.CENTER);
+        card.addView(heading, ui.below(12));
+        card.addView(body, ui.below(4));
+        if (offerEntry) {
+            Button add = ui.primaryButton("Novo lançamento");
+            add.setOnClickListener(v -> showPage(PAGE_ENTRY));
+            card.addView(add, ui.below(14));
         }
-        if (receiptImageChoices != null) receiptImageChoices.setVisibility(View.GONE);
-        showingOriginalReceipt = false;
+        return card;
     }
+
+    private View entryRow(EntryStore.Entry entry) {
+        boolean revenue = EntryKind.isRevenue(entry.kind);
+        boolean expense = EntryKind.isExpense(entry.kind);
+        LinearLayout row = ui.row();
+        row.setPadding(ui.dp(12), ui.dp(12), ui.dp(14), ui.dp(12));
+        row.setBackground(ui.ripple(ui.card().getBackground()));
+        row.addView(ui.badge(revenue ? R.drawable.ic_arrow_in : expense ? R.drawable.ic_arrow_out : R.drawable.ic_transfer,
+                revenue ? R.color.positive_soft : expense ? R.color.negative_soft : R.color.primary_soft,
+                revenue ? R.color.positive : expense ? R.color.negative : R.color.primary),
+                new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
+
+        LinearLayout info = ui.column();
+        TextView description = ui.text(entry.description, 15, R.color.ink, true);
+        description.setMaxLines(1);
+        description.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(description);
+        TextView kind = ui.text(entry.kind, 13, R.color.muted, false);
+        kind.setMaxLines(1);
+        kind.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(kind);
+        String extra = entry.date == null ? "Sem data" : EntryDate.formatDay(entry.date);
+        if (!entry.scannedPath.isEmpty() || !entry.originalPath.isEmpty()) extra += "  •  com comprovante";
+        info.addView(ui.text(extra, 12, R.color.muted, false));
+        row.addView(info, ui.share(12));
+
+        LinearLayout side = ui.column();
+        side.addView(ui.text((revenue ? "+ " : expense ? "− " : "") + money(entry.amount), 15,
+                revenue ? R.color.positive : expense ? R.color.negative : R.color.ink, true));
+        if (entry.pending) {
+            TextView status = ui.text(revenue ? "a receber" : "a pagar", 12, R.color.warning, true);
+            status.setGravity(Gravity.END);
+            side.addView(status);
+        }
+        LinearLayout.LayoutParams sideParams = new LinearLayout.LayoutParams(-2, -2);
+        sideParams.leftMargin = ui.dp(8);
+        row.addView(side, sideParams);
+        row.setOnClickListener(v -> showEntry(entry));
+        return row;
+    }
+
+    private void showEntry(EntryStore.Entry entry) {
+        LinearLayout body = ui.column();
+        body.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8));
+        body.addView(ui.text(money(entry.amount), 26, R.color.ink, true));
+        addDetail(body, "Tipo", entry.kind);
+        addDetail(body, "Data", entry.date == null
+                ? EntryDate.formatOrUnknown(entry.createdAt) : EntryDate.formatDay(entry.date));
+        if (entry.createdAt > 0) addDetail(body, "Registrado em", EntryDate.format(entry.createdAt));
+        addDetail(body, "Forma de pagamento", entry.payment);
+        addDetail(body, "Detalhes", entry.details);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(body);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(entry.description).setView(scroll)
+                .setPositiveButton("Fechar", null)
+                .setNegativeButton("Excluir", (d, which) -> confirmDelete(entry.id, entry.description))
+                .create();
+        if (entry.pending) {
+            addAction(body, EntryKind.isRevenue(entry.kind) ? "Marcar como recebido" : "Marcar como pago", v -> {
+                store.settle(entry.id);
+                dialog.dismiss();
+                refreshAll();
+            });
+        }
+        if (!entry.scannedPath.isEmpty()) {
+            addAction(body, "Ver cópia digitalizada", v -> showSavedReceipt(entry.scannedPath, "Cópia digitalizada"));
+        }
+        if (!entry.originalPath.isEmpty()) {
+            addAction(body, "Ver foto original", v -> showSavedReceipt(entry.originalPath, "Foto original"));
+        }
+        dialog.show();
+    }
+
+    private void addDetail(LinearLayout body, String label, String value) {
+        if (value.isEmpty()) return;
+        body.addView(ui.text(label, 12, R.color.muted, true), ui.below(12));
+        body.addView(ui.text(value, 15, R.color.ink, false), ui.below(2));
+    }
+
+    private void addAction(LinearLayout body, String label, View.OnClickListener action) {
+        Button button = ui.softButton(label);
+        button.setOnClickListener(action);
+        body.addView(button, ui.below(12));
+    }
+
+    private void confirmDelete(long id, String description) {
+        new AlertDialog.Builder(this)
+                .setTitle("Excluir lançamento?")
+                .setMessage("\"" + description + "\" e o comprovante anexado serão removidos. Não dá para desfazer.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Excluir", (dialog, which) -> {
+                    for (String path : store.delete(id)) deleteQuietly(new File(path));
+                    refreshAll();
+                    toast("Lançamento excluído.");
+                })
+                .show();
+    }
+
+    // ---------------------------------------------------------------- Exportação
 
     private void createCsvExport() {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -953,276 +1117,57 @@ public class MainActivity extends Activity {
         intent.putExtra(Intent.EXTRA_TITLE, "DailyOffice-lancamentos.csv");
         try {
             startActivityForResult(intent, REQUEST_EXPORT_CSV);
-        } catch (android.content.ActivityNotFoundException ex) {
-            Toast.makeText(this, "Nenhum aplicativo disponível para salvar o arquivo.", Toast.LENGTH_LONG).show();
+        } catch (ActivityNotFoundException ex) {
+            toast("Nenhum aplicativo disponível para salvar o arquivo.");
         }
     }
 
     private void writeCsvExport(Uri uri) {
-        Cursor c = null;
-        try {
-            OutputStream stream = getContentResolver().openOutputStream(uri, "w");
-            if (stream == null) throw new IOException("Não foi possível abrir o destino.");
-            try (OutputStream output = stream;
-                 OutputStreamWriter writer = new OutputStreamWriter(output, StandardCharsets.UTF_8)) {
-                writer.write("\uFEFF");
-                writer.write("ID;Data e hora;Categoria;Valor (R$);Descrição;Forma de pagamento;Detalhes da compra\r\n");
-                c = db.rawQuery("SELECT id,created_at,kind,amount,description,payment_method,purchase_details FROM entries ORDER BY id ASC", null);
-                while (c.moveToNext()) {
-                    writer.write(String.valueOf(c.getLong(0)));
-                    writer.write(';');
-                    writer.write(c.getLong(1) > 0 ? CsvUtils.escape(EntryDate.format(c.getLong(1))) : "");
-                    writer.write(';');
-                    writer.write(CsvUtils.escape(c.getString(2)));
-                    writer.write(';');
-                    writer.write(CsvUtils.escape(BrazilianMoney.formatCents(c.getLong(3))));
-                    writer.write(';');
-                    writer.write(CsvUtils.escape(c.getString(4)));
-                    writer.write(';');
-                    writer.write(CsvUtils.escape(c.getString(5)));
-                    writer.write(';');
-                    writer.write(CsvUtils.escape(c.getString(6)));
-                    writer.write("\r\n");
+        // "wt" trunca o arquivo; só com "w" sobraria o final de uma exportação maior sobrescrita.
+        try (Cursor c = store.exportCursor();
+             OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+            if (output == null) throw new IOException("Não foi possível abrir o destino.");
+            OutputStreamWriter writer = new OutputStreamWriter(output, StandardCharsets.UTF_8);
+            writer.write("\uFEFF");
+            writer.write("ID;Data e hora;Categoria;Valor (R$);Descrição;Forma de pagamento;Detalhes da compra;"
+                    + "Data do lançamento;Situação\r\n");
+            while (c.moveToNext()) {
+                String kind = c.getString(2);
+                LocalDate date = EntryDate.effective(c.getString(7), c.getLong(1));
+                String status = !EntryKind.canBePending(kind) ? ""
+                        : c.getInt(8) == 0 ? (EntryKind.isRevenue(kind) ? "Recebido" : "Pago")
+                        : EntryKind.isRevenue(kind) ? "A receber" : "A pagar";
+                String[] fields = {String.valueOf(c.getLong(0)),
+                        c.getLong(1) > 0 ? EntryDate.format(c.getLong(1)) : "",
+                        kind, BrazilianMoney.formatCents(c.getLong(3)), c.getString(4), c.getString(5),
+                        c.getString(6), date == null ? "" : EntryDate.formatDay(date), status};
+                for (int i = 0; i < fields.length; i++) {
+                    if (i > 0) writer.write(';');
+                    writer.write(CsvUtils.escape(fields[i]));
                 }
-                writer.flush();
+                writer.write("\r\n");
             }
-            Toast.makeText(this, "Histórico exportado em CSV.", Toast.LENGTH_LONG).show();
+            writer.flush();
+            toast("Histórico exportado em CSV.");
         } catch (IOException | RuntimeException ex) {
-            Toast.makeText(this, "Falha ao exportar. Verifique o local escolhido e tente novamente.", Toast.LENGTH_LONG).show();
-        } finally {
-            if (c != null) c.close();
+            toast("Falha ao exportar. Verifique o local escolhido e tente novamente.");
         }
     }
 
-    private void refreshSummary() {
-        long revenue = sum(BUSINESS_REVENUE);
-        long expenses = safeAdd(sum(BUSINESS_EXPENSE), sum(BUSINESS_EXPENSE_PERSONAL));
-        long personalIncome = sum(PERSONAL_REVENUE);
-        long personalOut = sum(PERSONAL_EXPENSE);
-        long contribution = sum(CONTRIBUTION);
-        long result = revenue - expenses;
-        businessRevenueView.setText(money(revenue));
-        expenseView.setText(money(expenses));
-        personalExpensesView.setText(money(personalOut));
-        resultView.setText(money(result));
-        long remaining = Math.max(0L, MEI_PERIOD_LIMIT_CENTS - revenue);
-        meiUsedView.setText(money(revenue) + " de " + money(MEI_PERIOD_LIMIT_CENTS));
-        meiRemainingView.setText("Restante: " + money(remaining));
-        if (meiProgressView instanceof android.widget.ProgressBar) {
-            int progress = (int)Math.min(10000L, revenue * 10000L / MEI_PERIOD_LIMIT_CENTS);
-            ((android.widget.ProgressBar)meiProgressView).setProgress(progress);
-        }
-        summary.setText("PESSOAL\nReceitas: " + money(personalIncome) + "    Despesas: " + money(personalOut)
-                + "\n\nAPORTES\nAportes pessoais: " + money(contribution)
-                + "\nTransferências entre contas próprias ficam fora do faturamento."
-                + "\n\nResultado empresarial = faturamento lançado − despesas empresariais lançadas."
-                + "\nEste resumo não substitui conciliação bancária ou apuração fiscal.");
-        refreshHistory();
+    // ---------------------------------------------------------------- Apoio
+
+    private static long safeAdd(long a, long b) {
+        try { return Math.addExact(a, b); } catch (ArithmeticException e) { return Long.MAX_VALUE; }
     }
 
-    /** Resets the list and renders its first page. */
-    private void refreshHistory() {
-        historyLoadedCount = 0;
-        renderHistoryPage(true);
-    }
+    private static String money(long cents) { return "R$ " + BrazilianMoney.formatCents(cents); }
 
-    private void loadMoreHistory() {
-        renderHistoryPage(false);
-    }
-
-    /**
-     * Appends up to 50 matching rows. There is no database/history cap; loaded rows
-     * remain in the scroll view, so practical usage is ultimately limited by device RAM.
-     */
-    private void renderHistoryPage(boolean reset) {
-        if (historyContainer == null) return;
-        if (reset) {
-            historyLoadedCount = 0;
-            historyContainer.removeAllViews();
-        }
-        Cursor c = db.rawQuery(
-                "SELECT id,kind,amount,description,created_at,payment_method,purchase_details,"
-                        + "receipt_image_path,receipt_original_path,receipt_scanned_path "
-                        + "FROM entries ORDER BY id DESC", null);
-        int skipped = 0;
-        int shown = 0;
-        boolean hasMore = false;
-        String query = searchInput == null ? ""
-                : searchInput.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-        try {
-            if (!c.moveToFirst()) {
-                archivedCountView.setText("Histórico de lançamentos (0)");
-                historyContainer.addView(text("Nenhum lançamento registrado ainda.", 13, MUTED, false));
-                historyLoadMoreButton.setVisibility(View.GONE);
-                return;
-            }
-            do {
-                String kind = c.getString(1);
-                String description = c.getString(3);
-                boolean business = kind.equals(BUSINESS_REVENUE) || kind.equals(BUSINESS_EXPENSE)
-                        || kind.equals(BUSINESS_EXPENSE_PERSONAL);
-                boolean personal = kind.equals(PERSONAL_REVENUE) || kind.equals(PERSONAL_EXPENSE)
-                        || kind.equals(CONTRIBUTION);
-                boolean matchesFilter = historyFilter.equals("Todos")
-                        || (historyFilter.equals("Empresa") && business)
-                        || (historyFilter.equals("Pessoal") && personal)
-                        || (historyFilter.equals("Mistos") && kind.equals(TRANSFER));
-                String paymentMethod = c.getString(5);
-                String purchaseDetails = c.getString(6);
-                String legacyReceiptPath = c.getString(7);
-                String originalReceiptPath = c.getString(8);
-                String scannedReceiptPath = c.getString(9);
-                if (scannedReceiptPath == null || scannedReceiptPath.isEmpty()) {
-                    scannedReceiptPath = legacyReceiptPath;
-                }
-                boolean matchesQuery = query.isEmpty()
-                        || description.toLowerCase(java.util.Locale.ROOT).contains(query)
-                        || (purchaseDetails != null && purchaseDetails.toLowerCase(java.util.Locale.ROOT).contains(query))
-                        || kind.toLowerCase(java.util.Locale.ROOT).contains(query)
-                        || (paymentMethod != null && paymentMethod.toLowerCase(java.util.Locale.ROOT).contains(query))
-                        || money(c.getLong(2)).toLowerCase(java.util.Locale.ROOT).contains(query);
-                if (!matchesFilter || !matchesQuery) continue;
-
-                if (skipped < historyLoadedCount) {
-                    skipped++;
-                    continue;
-                }
-                if (shown >= HISTORY_PAGE_SIZE) {
-                    hasMore = true;
-                    break;
-                }
-
-                shown++;
-                long id = c.getLong(0);
-                long amount = c.getLong(2);
-                long createdAt = c.getLong(4);
-                LinearLayout row = new LinearLayout(this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout info = new LinearLayout(this);
-                info.setOrientation(LinearLayout.VERTICAL);
-                info.addView(text(description, 14, INK, true));
-                info.addView(text(kind + "  •  " + money(amount), 11, MUTED, false));
-                info.addView(text(EntryDate.formatOrUnknown(createdAt), 10, MUTED, false));
-                if (paymentMethod != null && !paymentMethod.isEmpty()) {
-                    info.addView(text("Pagamento: " + paymentMethod, 10, MUTED, false));
-                }
-                if (purchaseDetails != null && !purchaseDetails.isEmpty()) {
-                    TextView detailsView = text(purchaseDetails, 10, MUTED, false);
-                    detailsView.setMaxLines(3);
-                    info.addView(detailsView);
-                }
-                if (scannedReceiptPath != null && !scannedReceiptPath.isEmpty()) {
-                    TextView scanLink = text("Ver cópia digitalizada • alto contraste", 11, PRIMARY, true);
-                    scanLink.setPadding(0, dp(5), 0, 0);
-                    String pathForScan = scannedReceiptPath;
-                    scanLink.setOnClickListener(v -> showSavedReceipt(pathForScan, "Cópia digitalizada • alto contraste"));
-                    info.addView(scanLink);
-                }
-                if (originalReceiptPath != null && !originalReceiptPath.isEmpty()) {
-                    TextView originalLink = text("Ver foto original", 11, PRIMARY, true);
-                    originalLink.setPadding(0, dp(3), 0, 0);
-                    String pathForOriginal = originalReceiptPath;
-                    originalLink.setOnClickListener(v -> showSavedReceipt(pathForOriginal, "Foto original do comprovante"));
-                    info.addView(originalLink);
-                }
-                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-                Button remove = button("Excluir", Color.rgb(252, 235, 237));
-                remove.setTextColor(Color.rgb(176, 55, 70));
-                remove.setTextSize(11);
-                remove.setOnClickListener(v -> confirmDelete(id, description));
-                row.addView(remove, new LinearLayout.LayoutParams(-2, dp(38)));
-                historyContainer.addView(row, margin(0, 0, 0, 8));
-                View divider = new View(this);
-                divider.setBackgroundColor(Color.rgb(235, 237, 243));
-                historyContainer.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
-            } while (c.moveToNext());
-
-            historyLoadedCount += shown;
-            archivedCountView.setText("Exibidos: " + historyLoadedCount);
-            if (historyLoadedCount == 0 && query.length() > 0) {
-                historyContainer.addView(text("Nenhum resultado encontrado.", 13, MUTED, false));
-            }
-            historyLoadMoreButton.setVisibility(hasMore ? View.VISIBLE : View.GONE);
-            historyLoadMoreButton.setText("Carregar mais lançamentos");
-        } finally {
-            c.close();
-        }
-    }
-
-    private void confirmDelete(long id, String description) {
-        new AlertDialog.Builder(this)
-                .setTitle("Excluir lançamento?")
-                .setMessage("O registro \"" + description + "\" será removido e os totais serão atualizados.")
-                .setNegativeButton("Cancelar", (dialog, which) -> dialog.dismiss())
-                .setPositiveButton("Excluir", (dialog, which) -> {
-                    String[] receiptPaths = new String[3];
-                    Cursor receiptCursor = db.rawQuery("SELECT receipt_image_path,receipt_original_path,receipt_scanned_path FROM entries WHERE id=?",
-                            new String[]{String.valueOf(id)});
-                    try {
-                        if (receiptCursor.moveToFirst()) {
-                            for (int i = 0; i < receiptPaths.length; i++) receiptPaths[i] = receiptCursor.getString(i);
-                        }
-                    } finally { receiptCursor.close(); }
-                    int deleted = db.delete("entries", "id=?", new String[]{String.valueOf(id)});
-                    if (deleted > 0) {
-                        for (int i = 0; i < receiptPaths.length; i++) {
-                            String path = receiptPaths[i];
-                            if (path == null || path.isEmpty()) continue;
-                            boolean alreadyDeleted = false;
-                            for (int previous = 0; previous < i; previous++) {
-                                if (path.equals(receiptPaths[previous])) { alreadyDeleted = true; break; }
-                            }
-                            if (!alreadyDeleted) new File(path).delete();
-                        }
-                    }
-                    refreshSummary();
-                    Toast.makeText(this, "Lançamento excluído.", Toast.LENGTH_SHORT).show();
-                })
-                .show();
-    }
-
-    private long sum(String kind) {
-        Cursor c = db.rawQuery("SELECT COALESCE(SUM(amount),0) FROM entries WHERE kind=?", new String[]{kind});
-        try { return c.moveToFirst() ? c.getLong(0) : 0L; } finally { c.close(); }
-    }
-    private long safeAdd(long a, long b) { try { return Math.addExact(a, b); } catch (ArithmeticException e) { return Long.MAX_VALUE; } }
-    private String money(long cents) { return "R$ " + BrazilianMoney.formatCents(cents); }
-
-    private TextView text(String value, int size, int color, boolean bold) {
-        TextView t = new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return t;
-    }
-    private LinearLayout card(int color) {
-        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(color); bg.setCornerRadius(dp(18));
-        l.setBackground(bg); l.setElevation(dp(2)); return l;
-    }
-    private EditText field(String hint, int inputType) {
-        EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setHint(hint);
-        e.setInputType(inputType); e.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(Color.rgb(247,248,252));
-        bg.setCornerRadius(dp(11)); bg.setStroke(dp(1), Color.rgb(230,233,241)); e.setBackground(bg);
-        return e;
-    }
-    private Button button(String label, int color) {
-        Button b = new Button(this); b.setText(label); b.setTextSize(13); b.setAllCaps(false);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD); b.setTextColor(color == Color.rgb(230,231,250) ? PRIMARY : Color.WHITE);
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(color); bg.setCornerRadius(dp(13)); b.setBackground(bg);
-        b.setPadding(dp(8), 0, dp(8), 0); return b;
-    }
-    private LinearLayout.LayoutParams margin(int left, int top, int right, int bottom) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(dp(left), dp(top), dp(right), dp(bottom)); return p;
-    }
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
 
     @Override protected void onDestroy() {
         if (textRecognizer != null) textRecognizer.close();
-        if (receiptImagePreview != null) receiptImagePreview.setImageDrawable(null);
         recycleReceiptBitmaps();
-        if (db != null && db.isOpen()) db.close();
+        store.close();
         super.onDestroy();
     }
 }

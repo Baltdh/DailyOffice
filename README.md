@@ -2,39 +2,62 @@
 
 Aplicativo Android de controle financeiro pessoal e empresarial, com foco em microempreendedores.
 
-## Versão 0.2.0 — leitura de comprovantes e apuração
+<p>
+  <img src="docs/screenshots/inicio-escuro.png" width="240" alt="Tela inicial com o resultado da empresa, valores em aberto e limite do MEI">
+  <img src="docs/screenshots/comprovante.png" width="240" alt="Comprovante fotografado com valor, data e documento reconhecidos">
+  <img src="docs/screenshots/historico-escuro.png" width="240" alt="Histórico de lançamentos no modo escuro">
+</p>
 
-- Importação de foto de nota fiscal ou comprovante pela galeria/arquivos.
-- OCR local com Google ML Kit (modelo Latin empacotado no APK): a imagem e o texto não são enviados a um servidor pelo recurso de leitura.
-- Identificação contextual do total a pagar, valor total, total geral e valor pago; subtotal, desconto, tributos, CPF/CNPJ, datas e troco recebem tratamento para reduzir falsos positivos.
-- Prévia do texto reconhecido, linha usada e nível heurístico de confiança.
-- O valor sugerido não é salvo automaticamente: o usuário confere e pode editar descrição, valor e categoria.
-- Valores armazenados como centavos inteiros e analisados com BigDecimal, sem somas monetárias em double.
-- Resumo separado de faturamento empresarial, despesas empresariais, resultado dos lançamentos e movimentações pessoais.
-- Histórico sem limite total configurado, exibido em blocos de 50 lançamentos; a lista permite carregar mais registros, com limite prático determinado pela memória disponível no aparelho. Inclui data/hora, exclusão individual protegida por confirmação e atualização automática dos totais.
-- Comprovantes anexados são guardados em duas versões locais: arquivo original preservado e cópia em escala de cinza com contraste reforçado para leitura. Ambas podem ser abertas no histórico; registros antigos continuam compatíveis com o caminho legado.
-- Migração SQLite compatível adiciona a coluna de data/hora sem recriar a tabela nem apagar lançamentos anteriores; registros antigos são identificados como sem data.
-- Exportação do histórico completo para CSV UTF-8 com delimitador `;`, incluindo data/hora quando disponível; campos com aspas, quebras de linha e delimitadores são escapados; prefixos que poderiam ser interpretados como fórmulas por planilhas são neutralizados.
-- Aportes pessoais e transferências entre contas próprias não entram no faturamento.
+## O que o aplicativo faz
+
+- **Início:** resultado da empresa, valores a receber e a pagar, limite do MEI no ano e resumo das contas pessoais.
+- **Lançar:** registro com tipo, valor, data, forma de pagamento, detalhes e situação (em aberto ou não).
+- **Escanear:** lê a foto de uma nota ou comprovante, da câmera ou da galeria, e sugere estabelecimento, total, data, itens e pagamento. Nada é salvo sem a sua conferência.
+- **Histórico:** lançamentos agrupados por mês, com busca que ignora acentos, filtros, comprovante anexado, exclusão com confirmação e exportação em CSV.
+- Acompanha o modo claro ou escuro do aparelho.
+
+Os dados e as fotos ficam somente no aparelho. A leitura usa o Google ML Kit com o modelo incluído no APK e funciona sem internet.
 
 ## Regras financeiras
 
-- Faturamento bruto não é lucro e não depende do recebimento de repasse.
-- Transferências entre contas próprias não representam receita ou despesa.
-- Aporte pessoal na empresa não representa faturamento.
-- Despesa empresarial paga pela pessoa física continua classificada como despesa da empresa, sem virar despesa pessoal.
-- Valores identificados por OCR são sugestões; confira o documento antes de salvar.
-- Dados financeiros permanecem no banco local do aplicativo; use a exportação CSV para manter uma cópia externa periódica. O CSV contém ID, data/hora, categoria, valor e descrição. Lançamentos anteriores à migração aparecem sem data, pois o aplicativo não inventa essa informação. Não coloque chaves, notas ou comprovantes no Git.
+- Faturamento bruto não é lucro e não depende do recebimento do repasse: valores a receber já contam no resultado e no limite do MEI.
+- Transferências entre contas próprias não são receita nem despesa.
+- Aporte pessoal na empresa não é faturamento.
+- Despesa da empresa paga pela pessoa física continua sendo despesa da empresa.
+- Valores são guardados em centavos inteiros, até R$ 999.999.999,99 por lançamento.
 
-## Tecnologia e validação
+### Limite do MEI
 
-- Android nativo em Java; minSdk 26, targetSdk 35.
-- Google ML Kit Text Recognition com modelo Latin empacotado para disponibilidade imediata e leitura offline.
-- Testes unitários para formatos monetários brasileiros, seleção de totais em notas simuladas e escape seguro dos campos CSV, proteção contra injeção de fórmulas e formatação de datas.
-- GitHub Actions executa testDebugUnitTest e assembleDebug.
+| Ano | Teto anual |
+| --- | --- |
+| até 2026 | R$ 81.000,00 |
+| 2027 | R$ 110.000,00 |
+| 2028 em diante | R$ 140.000,00 |
+
+Os tetos de 2027 e 2028 vêm da [Lei Complementar 238/2026](https://www12.senado.leg.br/noticias/materias/2026/10/21/nova-lei-amplia-limite-de-faturamento-do-mei-e-preve-perdao-de-dividas). No ano de abertura, o teto é proporcional aos meses de atividade, contando o mês de abertura. O aplicativo começa com abertura em agosto de 2026; toque em **Ajustar** no cartão do limite para informar a data correta.
+
+## Compilar
+
+Requer JDK 17 e o Android SDK 35.
+
+```sh
+./gradlew testDebugUnitTest assembleDebug
+```
+
+O APK fica em `app/build/outputs/apk/debug/`. Cada execução do GitHub Actions também publica o arquivo `DailyOffice-APK`.
+
+A versão de teste usa o identificador `com.baltdh.dailyoffice.teste` e não substitui uma instalação de produção.
+
+## Tecnologia
+
+Android nativo em Java, minSdk 26 e targetSdk 35, SQLite local com migrações que só acrescentam colunas, testes com JUnit e Robolectric.
 
 ## Limitações conhecidas
 
-- O OCR depende da nitidez, iluminação, enquadramento e resolução da foto.
-- A versão atual recebe imagens (image/*); PDF e documentos fiscais eletrônicos estruturados ainda não são importados diretamente.
-- O parser usa regras contextuais e não substitui conferência humana nem validação fiscal.
+- A leitura depende da nitidez, da iluminação e do enquadramento da foto, e aceita apenas imagens (sem PDF).
+- A lista de itens lida do comprovante pode sair incompleta; confira os detalhes antes de salvar.
+- O CSV serve para consulta em planilha; ainda não há backup que possa ser restaurado.
+- Um lançamento salvo não pode ser editado, apenas excluído e refeito.
+- O resumo não substitui conferência humana nem apuração fiscal.
+
+Não coloque chaves, notas ou comprovantes no Git.

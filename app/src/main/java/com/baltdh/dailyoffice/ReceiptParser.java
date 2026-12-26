@@ -1,6 +1,7 @@
 package com.baltdh.dailyoffice;
 
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Locale;
@@ -44,7 +45,7 @@ public final class ReceiptParser {
             "HIPERCARD", "AMEX", "ALELO", "SODEXO", "TICKET", "PICPAY",
             "DEBITO", "CREDITO", "CARTAO", "VISA", "ELO", "PIX", "BOLETO", "CHEQUE"
     };
-    private static final Pattern PURCHASE_DATE = Pattern.compile("(?<![0-9])(\\d{2}[./-]\\d{2}[./-]\\d{4}|\\d{4}-\\d{2}-\\d{2})(?![0-9])");
+    private static final Pattern PURCHASE_DATE = Pattern.compile("(?<![0-9])(\\d{2}[./-]\\d{2}[./-]\\d{4}|\\d{4}-\\d{2}-\\d{2}|\\d{2}/\\d{2}/\\d{2})(?![0-9])");
 
     private ReceiptParser() { }
 
@@ -299,7 +300,10 @@ public final class ReceiptParser {
             String n = normalize(lines[i]);
             if (!(n.contains("DATA") || n.contains("EMISSAO") || n.contains("COMPRA") || i < 5)) continue;
             Matcher matcher = PURCHASE_DATE.matcher(lines[i]);
-            if (matcher.find()) return matcher.group(1).replace('.', '/').replace('-', '/');
+            while (matcher.find()) {
+                LocalDate date = EntryDate.parseReceipt(matcher.group(1));
+                if (date != null) return EntryDate.formatDay(date);
+            }
         }
         return "";
     }
@@ -362,7 +366,22 @@ public final class ReceiptParser {
     }
 
     private static boolean containsAny(String text, String[] terms) {
-        for (String term : terms) if (text.contains(term)) return true;
+        for (String term : terms) if (containsTerm(text, term)) return true;
+        return false;
+    }
+
+    /**
+     * Exige início de palavra, para "PIS" não casar com "LAPIS". Siglas curtas também exigem
+     * fim de palavra, para "COO" não casar com "COOPERATIVA"; termos longos aceitam plural.
+     */
+    private static boolean containsTerm(String text, String term) {
+        boolean wholeWord = term.length() <= 5 && Character.isLetter(term.charAt(term.length() - 1));
+        for (int at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + 1)) {
+            int end = at + term.length();
+            boolean startsWord = at == 0 || !Character.isLetter(text.charAt(at - 1));
+            boolean endsWord = end == text.length() || !Character.isLetter(text.charAt(end));
+            if (startsWord && (endsWord || !wholeWord)) return true;
+        }
         return false;
     }
 

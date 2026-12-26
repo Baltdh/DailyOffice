@@ -5,6 +5,9 @@ import java.math.RoundingMode;
 
 /** Parses and formats monetary values without using binary floating-point. */
 public final class BrazilianMoney {
+    /** R$ 999.999.999,99: impede que a soma dos lançamentos ultrapasse 64 bits. */
+    public static final long MAX_CENTS = 99_999_999_999L;
+
     private BrazilianMoney() { }
 
     /**
@@ -65,7 +68,9 @@ public final class BrazilianMoney {
             if (amount.signum() <= 0) {
                 throw new IllegalArgumentException("O valor deve ser positivo");
             }
-            return amount.movePointRight(2).longValueExact();
+            long cents = amount.movePointRight(2).longValueExact();
+            if (cents > MAX_CENTS) throw new IllegalArgumentException("Valor fora do limite permitido");
+            return cents;
         } catch (NumberFormatException | ArithmeticException ex) {
             throw new IllegalArgumentException("Valor fora do limite permitido", ex);
         }

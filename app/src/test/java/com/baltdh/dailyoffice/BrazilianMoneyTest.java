@@ -53,4 +53,13 @@ public class BrazilianMoneyTest {
     @Test public void formatsNegativeBalancesForBusinessLosses() {
         assertEquals("-1.234,56", BrazilianMoney.formatCents(-123456L));
     }
+
+    @Test public void acceptsUpToTheMaximumAmount() {
+        assertEquals(BrazilianMoney.MAX_CENTS, BrazilianMoney.parseToCents("999.999.999,99"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsAmountsThatCouldOverflowTheTotals() {
+        BrazilianMoney.parseToCents("1.000.000.000,00");
+    }
 }

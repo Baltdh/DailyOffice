@@ -3,7 +3,7 @@
 Aplicativo Android de controle financeiro pessoal e empresarial, com foco em microempreendedores.
 
 <p>
-  <img src="docs/screenshots/inicio.png" width="240" alt="Tela inicial com o resultado da empresa, valores em aberto e limite do MEI">
+  <img src="docs/screenshots/inicio-escuro.png" width="240" alt="Tela inicial com o resultado da empresa, valores em aberto e limite do MEI">
   <img src="docs/screenshots/comprovante.png" width="240" alt="Comprovante fotografado com valor, data e documento reconhecidos">
   <img src="docs/screenshots/historico-escuro.png" width="240" alt="Histórico de lançamentos no modo escuro">
 </p>
@@ -55,6 +55,7 @@ Android nativo em Java, minSdk 26 e targetSdk 35, SQLite local com migrações q
 ## Limitações conhecidas
 
 - A leitura depende da nitidez, da iluminação e do enquadramento da foto, e aceita apenas imagens (sem PDF).
+- A lista de itens lida do comprovante pode sair incompleta; confira os detalhes antes de salvar.
 - O CSV serve para consulta em planilha; ainda não há backup que possa ser restaurado.
 - Um lançamento salvo não pode ser editado, apenas excluído e refeito.
 - O resumo não substitui conferência humana nem apuração fiscal.
